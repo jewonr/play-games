@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Minecraft 3D Voxel Sandbox</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #111;
+      font-family: 'Courier New', Courier, monospace;
+      color: #fff;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* 중앙 십자 조준선 */
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 20px;
+      height: 20px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 10;
+    }
+    #crosshair::before,
+    #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.9);
+      mix-blend-mode: difference;
+    }
+    #crosshair::before {
+      top: 9px;
+      left: 0;
+      width: 20px;
+      height: 2px;
+    }
+    #crosshair::after {
+      top: 0;
+      left: 9px;
+      width: 2px;
+      height: 20px;
+    }
+
+    /* 상단 HUD */
+    #top-hud {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      z-index: 15;
+      pointer-events: none;
+    }
+
+    .hud-panel {
+      background: rgba(18, 18, 18, 0.72);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 12px;
+      line-height: 1.45;
+      backdrop-filter: blur(4px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    .hud-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .hud-btn {
+      background: rgba(34, 34, 34, 0.85);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 8px;
+      padding: 7px 11px;
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+      transition: transform 0.08s, background-color 0.15s;
+    }
+    .hud-btn:hover {
+      background: rgba(60, 60, 60, 0.92);
+    }
+    .hud-btn:active {
+      transform: translateY(2px);
+      background: #4a8522;
+    }
+
+    /* 하단 핫바 및 선택 블록 라벨 */
+    #bottom-hud {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      z-index: 15;
+      max-width: 96vw;
+    }
+
+    #selected-label {
+      background: rgba(15, 15, 15, 0.78);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      border-radius: 6px;
+      padding: 4px 12px;
+      font-size: 13px;
+      font-weight: bold;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    #hotbar {
+      display: flex;
+      background: rgba(25, 25, 25, 0.9);
+      border: 3px solid #111;
+      border-radius: 6px;
+      padding: 3px;
+      gap: 3px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+    }
+
+    .slot {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      background: #7c7c7c;
+      border: 2px solid #3c3c3c;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.08s;
+    }
+    .slot.active {
+      border-color: #ffffff;
+      background: #a4a4a4;
+      transform: scale(1.06);
+      z-index: 2;
+    }
+    .slot canvas {
+      width: 28px;
+      height: 28px;
+      image-rendering: pixelated;
+    }
+    .slot-num {
+      position: absolute;
+      top: 1px;
+      left: 3px;
+      font-size: 9px;
+      color: rgba(255, 255, 255, 0.8);
+      text-shadow: 1px 1px 0 #000;
+    }
+    .slot-count {
+      position: absolute;
+      bottom: 1px;
+      right: 3px;
+      font-size: 10px;
+      font-weight: bold;
+      color: #fff;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    /* 모바일 터치 컨트롤 */
+    #touch-controls {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    #joystick-zone {
+      position: fixed;
+      left: 18px;
+      bottom: 84px;
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      pointer-events: auto;
+    }
+
+    #joystick-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.72);
+      border: 2px solid rgba(0, 0, 0, 0.35);
+      transform: translate(-50%, -50%);
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    #action-buttons {
+      position: fixed;
+      right: 16px;
+      bottom: 84px;
+      display: grid;
+      grid-template-columns: repeat(2, 58px);
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .touch-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 12px;
+      background: rgba(24, 24, 24, 0.78);
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: bold;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
+    }
+    .touch-btn:active {
+      background: rgba(88, 168, 50, 0.88);
+      transform: scale(0.95);
+    }
+
+    /* 모달 (시작 화면 & 블록 인벤토리) */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.76);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      padding: 16px;
+      backdrop-filter: blur(3px);
+    }
+    .hidden {
+      display: none !important;
+    }
+
+    .mc-window {
+      background: #c6c6c6;
+      color: #1e1e1e;
+      border: 4px solid #111;
+      border-radius: 8px;
+      box-shadow: inset 3px 3px 0 #efefef, inset -3px -3px 0 #6b6b6b, 0 14px 35px rgba(0, 0, 0, 0.7);
+      width: 100%;
+      max-width: 480px;
+      padding: 18px;
+      text-align: center;
+    }
+
+    .mc-window h2 {
+      font-size: 20px;
+      margin-bottom: 8px;
+      color: #1b1b1b;
+      letter-spacing: 1px;
+    }
+
+    .guide-box {
+      background: #9e9e9e;
+      border: 2px solid #555;
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin: 12px 0;
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #111;
+    }
+
+    .inv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+      background: #8b8b8b;
+      border: 3px solid #444;
+      border-radius: 6px;
+      padding: 10px;
+      margin: 12px 0;
+      max-height: 52vh;
+      overflow-y: auto;
+    }
+
+    .inv-card {
+      background: #b5b5b5;
+      border: 2px solid #4c4c4c;
+      border-radius: 6px;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: transform 0.08s, background-color 0.12s;
+    }
+    .inv-card:hover {
+      background: #cbcbcb;
+    }
+    .inv-card.selected {
+      background: #6ab04c;
+      border-color: #fff;
+      color: #fff;
+      text-shadow: 1px 1px 0 #1e4012;
+    }
+    .inv-card canvas {
+      width: 32px;
+      height: 32px;
+      image-rendering: pixelated;
+    }
+    .inv-name {
+      font-size: 12px;
+      font-weight: bold;
+    }
+    .inv-qty {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+
+    .mc-btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .mc-btn {
+      flex: 1;
+      padding: 11px 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: bold;
+      color: #fff;
+      background: #4e8c28;
+      border: 3px solid #111;
+      border-radius: 6px;
+      box-shadow: inset 2px 2px 0 #76bd48, inset -2px -2px 0 #315c17;
+      cursor: pointer;
+    }
+    .mc-btn:hover {
+      background: #5ca331;
+    }
+    .mc-btn:active {
+      transform: translateY(1px);
+    }
+    .mc-btn.blue {
+      background: #2b6cb0;
+      box-shadow: inset 2px 2px 0 #4a90e2, inset -2px -2px 0 #1a4370;
+    }
+    .mc-btn.gray {
+      background: #555;
+      box-shadow: inset 2px 2px 0 #7a7a7a, inset -2px -2px 0 #333;
+    }
+
+    @media (max-width: 600px) {
+      .slot {
+        width: 34px;
+        height: 34px;
+      }
+      .slot canvas {
+        width: 22px;
+        height: 22px;
+      }
+      .hud-panel {
+        font-size: 11px;
+        padding: 5px 8px;
+      }
+      .hud-btn {
+        font-size: 11px;
+        padding: 6px 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="crosshair"></div>
+
+  <!-- 상단 상태 및 유틸리티 버튼 -->
+  <div id="top-hud">
+    <div class="hud-panel">
+      <div>모드: <b id="mode-text">서바이벌</b> | 시간: <b id="time-text">낮</b></div>
+      <div>좌표: <span id="coords-text">48, 16, 48</span></div>
+    </div>
+    <div class="hud-actions">
+      <button class="hud-btn" id="btn-inv">🎒 블록 선택</button>
+      <button class="hud-btn" id="btn-time">☀️ 낮/밤</button>
+      <button class="hud-btn" id="btn-pad">🎮 터치패드</button>
+      <button class="hud-btn" id="btn-spawn">🧭 초기위치</button>
+    </div>
+  </div>
+
+  <!-- 하단 선택 블록 이름 및 핫바 -->
+  <div id="bottom-hud">
+    <div id="selected-label">잔디 블록 (64개)</div>
+    <div id="hotbar"></div>
+  </div>
+
+  <!-- 모바일 가상 조이스틱 및 액션 버튼 -->
+  <div id="touch-controls">
+    <div id="joystick-zone">
+      <div id="joystick-knob"></div>
+    </div>
+    <div id="action-buttons">
+      <button class="touch-btn" id="btn-break">⛏️<span>부수기</span></button>
+      <button class="touch-btn" id="btn-place">🧱<span>설치</span></button>
+      <button class="touch-btn" id="btn-descend" style="display:none">⬇️<span>하강</span></button>
+      <button class="touch-btn" id="btn-jump">⬆️<span>점프</span></button>
+    </div>
+  </div>
+
+  <!-- 보유 블록 인벤토리 모달 -->
+  <div id="inv-modal" class="modal-overlay hidden">
+    <div class="mc-window">
+      <h2>🎒 보유 블록 인벤토리</h2>
+      <p style="font-size:12px; color:#333;">원하는 블록을 클릭하면 손에 장착됩니다.</p>
+      <div id="inv-grid" class="inv-grid"></div>
+      <div class="mc-btn-row">
+        <button class="mc-btn blue" id="btn-refill">+64개씩 보충</button>
+        <button class="mc-btn gray" id="btn-close-inv">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 시작 안내 모달 -->
+  <div id="start-modal" class="modal-overlay">
+    <div class="mc-window">
+      <h2>⛏️ MINECRAFT 3D SANDBOX</h2>
+      <div class="guide-box">
+        <b>📱 모바일 터치 조작</b><br>
+        • 왼쪽 조이스틱: 360도 이동 / 빈 화면 드래그: 시점 회전<br>
+        • 우측 버튼: 부수기, 설치, 점프 (점프 2연타 = 비행 모드)<br><br>
+        <b>💻 PC 키보드 조작</b><br>
+        • 이동: <b>W A S D</b> / 시점: <b>방향키(↑↓←→)</b> / 점프: <b>Space</b> (2연타 = 비행)<br>
+        • 파괴: <b>F</b> 또는 <b>Z</b> / 설치: <b>E</b> 또는 <b>X</b> / 블록창: <b>I</b> / 시간: <b>T</b>
+      </div>
+      <button class="mc-btn" id="btn-start">월드 입장하기</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. Web Audio 효과음 엔진 (외부 사운드 파일 불필요)
+    // =========================================================
+    let audioCtx = null;
+    function playSound(type) {
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'break') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(55, now + 0.11);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          osc.start(now);
+          osc.stop(now + 0.11);
+        } else if (type === 'place') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.08);
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        } else if (type === 'jump') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(150, now);
+          osc.frequency.exponentialRampToValueAtTime(260, now + 0.09);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          osc.start(now);
+          osc.stop(now + 0.09);
+        }
+      } catch (e) {}
+    }
+
+    // =========================================================
+    // 2. 블록 정의 및 16x16 픽셀 텍스처 생성
+    // =========================================================
+    const BLOCKS = {
+      AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, LOG: 4, PLANKS: 5,
+      COBBLE: 6, GLASS: 7, BRICK: 8, SAND: 9, LEAVES: 10, WATER: 11, GLOW: 12
+    };
+
+    const BLOCK_META = {
+      1:  { name: '잔디 블록', solid: true,  trans: false, colors: ['#5da838', '#488728', '#6ebc46'] },
+      2:  { name: '흙',        solid: true,  trans: false, colors: ['#79553a', '#61422b', '#8c6446'] },
+      3:  { name: '돌',        solid: true,  trans: false, colors: ['#7d7d7d', '#646464', '#949494'] },
+      4:  { name: '참나무 원목', solid: true, trans: false, colors: ['#6b5130', '#543e22', '#7d603b'] },
+      5:  { name: '목재 판자', solid: true,  trans: false, colors: ['#ad8b56', '#8c6e40', '#c29d63'] },
+      6:  { name: '조약돌',    solid: true,  trans: false, colors: ['#686868', '#4d4d4d', '#878787'] },
+      7:  { name: '유리',      solid: true,  trans: true,  colors: ['rgba(195,242,255,0.28)', '#dcf7ff'] },
+      8:  { name: '벽돌',      solid: true,  trans: false, colors: ['#9e4335', '#c9c3ba', '#853428'] },
+      9:  { name: '모래',      solid: true,  trans: false, colors: ['#e3d9a1', '#cfc386', '#efe6b4'] },
+      10: { name: '나뭇잎',    solid: true,  trans: true,  colors: ['#397d23', '#235214', '#4d9c32'] },
+      11: { name: '물',        solid: false, trans: true,  colors: ['rgba(38, 102, 224, 0.76)'] },
+      12: { name: '발광석',    solid: true,  trans: false, colors: ['#f5cc56', '#946d25', '#fff8b8'] }
+    };
+
+    const ALL_PLACEABLE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12];
+    const hotbarIds = [1, 2, 3, 4, 5, 6, 7, 8, 12];
+    const inventory = {};
+    ALL_PLACEABLE.forEach(id => inventory[id] = 64);
+
+    const hash2D = (x, y) => {
+      const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    };
+
+    function createBlockCanvas(id, isTop = false) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      const cols = BLOCK_META[id].colors;
+
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+          const r = hash2D(x + id * 13, y + (isTop ? 37 : 0));
+          let color = cols[0];
+
+          if (id === 7) {
+            color = (x === 0 || x === 15 || y === 0 || y === 15 || (x === 2 && y === 2) || (x === 3 && y === 3))
+              ? cols[1] : cols[0];
+          } else if (id === 8) {
+            const mortar = (y % 4 === 0) || ((x + (Math.floor(y / 4) % 2) * 4) % 8 === 0);
+            color = mortar ? cols[1] : (r > 0.5 ? cols[0] : cols[2]);
+          } else if (id === 5) {
+            color = (y % 4 === 0) ? cols[1] : (r > 0.5 ? cols[0] : cols[2]);
+          } else if (id === 4 && isTop) {
+            const dist = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+            color = dist > 5.5 ? cols[1] : (Math.floor(dist) % 2 === 0 ? '#b5925c' : '#967646');
+          } else if (id === 1 && !isTop) {
+            const grassEdge = 2 + Math.floor(hash2D(x, 19) * 3);
+            if (y < grassEdge) {
+              color = r > 0.5 ? cols[0] : cols[2];
+            } else {
+              const dCols = BLOCK_META[2].colors;
+              color = r > 0.65 ? dCols[2] : (r > 0.25 ? dCols[0] : dCols[1]);
+            }
+          } else {
+            color = r > 0.68 ? (cols[2] || cols[0]) : (r > 0.28 ? cols[0] : (cols[1] || cols[0]));
+          }
+
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      return canvas;
+    }
+
+    const thumbCanvases = {};
+    const materials = {};
+
+    Object.keys(BLOCK_META).forEach(key => {
+      const id = Number(key);
+      const sideCanvas = createBlockCanvas(id, false);
+      const topCanvas = (id === 1 || id === 4) ? createBlockCanvas(id, true) : sideCanvas;
+      thumbCanvases[id] = sideCanvas;
+
+      const makeMat = (cnv) => {
+        const tex = new THREE.CanvasTexture(cnv);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        if (id === 12) return new THREE.MeshBasicMaterial({ map: tex });
+        return new THREE.MeshLambertMaterial({
+          map: tex,
+          transparent: BLOCK_META[id].trans,
+          opacity: id === 11 ? 0.78 : 1.0,
+          side: BLOCK_META[id].trans ? THREE.DoubleSide : THREE.FrontSide
+        });
+      };
+
+      materials[id + '_side'] = makeMat(sideCanvas);
+      materials[id + '_top'] = makeMat(topCanvas);
+    });
+
+    // =========================================================
+    // 3. 확장된 3D 월드 (96 x 40 x 96) 및 청크 메쉬 생성
+    // =========================================================
+    const WORLD_X = 96;
+    const WORLD_Y = 40;
+    const WORLD_Z = 96;
+    const CHUNK_SIZE = 16;
+    const WATER_LEVEL = 9;
+
+    const worldData = new Uint8Array(WORLD_X * WORLD_Y * WORLD_Z);
+    const chunkGroups = new Map();
+    const scene = new THREE.Scene();
+
+    const inBounds = (x, y, z) => x >= 0 && x < WORLD_X && y >= 0 && y < WORLD_Y && z >= 0 && z < WORLD_Z;
+    const getBlock = (x, y, z) => inBounds(x, y, z) ? worldData[x + WORLD_X * (z + WORLD_Z * y)] : 0;
+
+    function getTerrainHeight(x, z) {
+      const h1 = Math.sin(x / 18) * Math.cos(z / 18) * 5.2;
+      const h2 = Math.sin(x / 8 + z / 9) * 2.2;
+      const h3 = Math.cos((x - z) / 13) * 1.5;
+      return Math.floor(12 + h1 + h2 + h3);
+    }
+
+    function setBlock(x, y, z, id, rebuild = true) {
+      if (!inBounds(x, y, z)) return false;
+      worldData[x + WORLD_X * (z + WORLD_Z * y)] = id;
+
+      if (rebuild) {
+        const cx = Math.floor(x / CHUNK_SIZE);
+        const cz = Math.floor(z / CHUNK_SIZE);
+        rebuildChunk(cx, cz);
+        if (x % CHUNK_SIZE === 0 && cx > 0) rebuildChunk(cx - 1, cz);
+        if (x % CHUNK_SIZE === CHUNK_SIZE - 1 && cx < (WORLD_X / CHUNK_SIZE) - 1) rebuildChunk(cx + 1, cz);
+        if (z % CHUNK_SIZE === 0 && cz > 0) rebuildChunk(cx, cz - 1);
+        if (z % CHUNK_SIZE === CHUNK_SIZE - 1 && cz < (WORLD_Z / CHUNK_SIZE) - 1) rebuildChunk(cx, cz + 1);
+      }
+      return true;
+    }
+
+    // 지형, 나무, 오두막 & 망루 생성
+    function generateWorld() {
+      for (let x = 0; x < WORLD_X; x++) {
+        for (let z = 0; z < WORLD_Z; z++) {
+          const sy = Math.max(4, Math.min(28, getTerrainHeight(x, z)));
+          for (let y = 0; y < WORLD_Y; y++) {
+            if (y < sy - 3) setBlock(x, y, z, BLOCKS.STONE, false);
+            else if (y < sy) setBlock(x, y, z, sy <= WATER_LEVEL + 1 ? BLOCKS.SAND : BLOCKS.DIRT, false);
+            else if (y === sy) setBlock(x, y, z, sy <= WATER_LEVEL + 1 ? BLOCKS.SAND : BLOCKS.GRASS, false);
+            else if (y <= WATER_LEVEL) setBlock(x, y, z, BLOCKS.WATER, false);
+          }
+        }
+      }
+
+      // 숲 생성
+      for (let x = 5; x < WORLD_X - 5; x += 6) {
+        for (let z = 5; z < WORLD_Z - 5; z += 6) {
+          // 스폰 및 건축물 구역은 비워둠
+          if (Math.abs(x - 48) < 12 && Math.abs(z - 48) < 12) continue;
+          if (hash2D(x, z) > 0.48) {
+            const sy = getTerrainHeight(x, z);
+            if (sy > WATER_LEVEL + 1 && sy < 26) {
+              const trunkH = 4 + Math.floor(hash2D(z, x) * 2);
+              for (let d = 1; d <= trunkH; d++) setBlock(x, sy + d, z, BLOCKS.LOG, false);
+              for (let dy = trunkH - 1; dy <= trunkH + 1; dy++) {
+                const rad = dy === trunkH + 1 ? 1 : 2;
+                for (let dx = -rad; dx <= rad; dx++) {
+                  for (let dz = -rad; dz <= rad; dz++) {
+                    if (Math.abs(dx) === rad && Math.abs(dz) === rad && dy === trunkH) continue;
+                    if (!getBlock(x + dx, sy + dy, z + dz)) {
+                      setBlock(x + dx, sy + dy, z + dz, BLOCKS.LEAVES, false);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 아늑한 목재 오두막 건축 (x: 53~59, z: 44~50)
+      const hx = 53, hz = 44;
+      const hy = Math.max(WATER_LEVEL + 2, getTerrainHeight(hx + 3, hz + 3));
+      for (let dx = 0; dx <= 6; dx++) {
+        for (let dz = 0; dz <= 6; dz++) {
+          for (let y = hy - 2; y <= hy; y++) setBlock(hx + dx, y, hz + dz, BLOCKS.COBBLE, false);
+          for (let y = hy + 1; y <= hy + 6; y++) setBlock(hx + dx, y, hz + dz, BLOCKS.AIR, false);
+        }
+      }
+      for (let y = hy + 1; y <= hy + 3; y++) {
+        for (let dx = 0; dx <= 6; dx++) {
+          for (let dz = 0; dz <= 6; dz++) {
+            const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
+            const isWall = dx === 0 || dx === 6 || dz === 0 || dz === 6;
+            if (isCorner) setBlock(hx + dx, y, hz + dz, BLOCKS.LOG, false);
+            else if (isWall) setBlock(hx + dx, y, hz + dz, BLOCKS.PLANKS, false);
+          }
+        }
+      }
+      // 출입문, 유리창, 발광석 조명, 지붕
+      setBlock(hx, hy + 1, hz + 3, BLOCKS.AIR, false);
+      setBlock(hx, hy + 2, hz + 3, BLOCKS.AIR, false);
+      setBlock(hx + 3, hy + 2, hz, BLOCKS.GLASS, false);
+      setBlock(hx + 3, hy + 2, hz + 6, BLOCKS.GLASS, false);
+      setBlock(hx + 6, hy + 2, hz + 3, BLOCKS.GLASS, false);
+      setBlock(hx + 3, hy + 3, hz + 3, BLOCKS.GLOW, false);
+      for (let dx = -1; dx <= 7; dx++) {
+        for (let dz = -1; dz <= 7; dz++) {
+          setBlock(hx + dx, hy + 4, hz + dz, BLOCKS.BRICK, false);
+        }
+      }
+    }
+
+    const FACES = [
+      { dir: [1, 0, 0],  corners: [[1,0,1], [1,0,0], [1,1,0], [1,1,1]], top: false },
+      { dir: [-1, 0, 0], corners: [[0,0,0], [0,0,1], [0,1,1], [0,1,0]], top: false },
+      { dir: [0, 1, 0],  corners: [[0,1,1], [1,1,1], [1,1,0], [0,1,0]], top: true  },
+      { dir: [0, -1, 0], corners: [[0,0,0], [1,0,0], [1,0,1], [0,0,1]], top: false },
+      { dir: [0, 0, 1],  corners: [[0,0,1], [1,0,1], [1,1,1], [0,1,1]], top: false },
+      { dir: [0, 0, -1], corners: [[1,0,0], [0,0,0], [0,1,0], [1,1,0]], top: false }
+    ];
+
+    function rebuildChunk(cx, cz) {
+      const key = `${cx},${cz}`;
+      let group = chunkGroups.get(key);
+      if (!group) {
+        group = new THREE.Group();
+        scene.add(group);
+        chunkGroups.set(key, group);
+      } else {
+        while (group.children.length > 0) {
+          group.children[0].geometry.dispose();
+          group.remove(group.children[0]);
+        }
+      }
+
+      const buckets = {};
+      const startX = cx * CHUNK_SIZE;
+      const startZ = cz * CHUNK_SIZE;
+
+      for (let y = 0; y < WORLD_Y; y++) {
+        for (let z = startZ; z < startZ + CHUNK_SIZE; z++) {
+          for (let x = startX; x < startX + CHUNK_SIZE; x++) {
+            const id = getBlock(x, y, z);
+            if (!id) continue;
+
+            for (const f of FACES) {
+              const nid = getBlock(x + f.dir[0], y + f.dir[1], z + f.dir[2]);
+              if (nid) {
+                if (id === BLOCKS.WATER) {
+                  if (nid === BLOCKS.WATER || BLOCK_META[nid].solid) continue;
+                } else {
+                  if (!BLOCK_META[nid].trans || nid === id) continue;
+                }
+              }
+
+              const matKey = id + (f.top ? '_top' : '_side');
+              if (!buckets[matKey]) buckets[matKey] = { pos: [], norm: [], uv: [], idx: [] };
+
+              const b = buckets[matKey];
+              const vIdx = b.pos.length / 3;
+
+              f.corners.forEach((c, idx) => {
+                const py = (id === BLOCKS.WATER && c[1] === 1) ? y + 0.86 : y + c[1];
+                b.pos.push(x + c[0], py, z + c[2]);
+                b.norm.push(f.dir[0], f.dir[1], f.dir[2]);
+                b.uv.push((idx === 1 || idx === 2) ? 1 : 0, idx >= 2 ? 1 : 0);
+              });
+              b.idx.push(vIdx, vIdx + 1, vIdx + 2, vIdx, vIdx + 2, vIdx + 3);
+            }
+          }
+        }
+      }
+
+      for (const [matKey, b] of Object.entries(buckets)) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+        geo.setIndex(b.idx);
+        group.add(new THREE.Mesh(geo, materials[matKey]));
+      }
+    }
+
+    generateWorld();
+    for (let cx = 0; cx < WORLD_X / CHUNK_SIZE; cx++) {
+      for (let cz = 0; cz < WORLD_Z / CHUNK_SIZE; cz++) {
+        rebuildChunk(cx, cz);
+      }
+    }
+
+    // =========================================================
+    // 4. 렌더러, 카메라, 조명 및 시간대 시스템
+    // =========================================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 160);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    const sunLight = new THREE.DirectionalLight(0xfff6e0, 0.85);
+    sunLight.position.set(50, 90, 40);
+    scene.add(ambientLight, sunLight);
+
+    const TIME_PRESETS = [
+      { label: '낮',   sky: 0x78b9ff, amb: 0.65, sun: 0.85 },
+      { label: '노을', sky: 0xe67e45, amb: 0.48, sun: 0.70 },
+      { label: '밤',   sky: 0x0b1224, amb: 0.28, sun: 0.25 }
+    ];
+    let timeIdx = 0;
+
+    function applyTimePreset(idx) {
+      timeIdx = idx % TIME_PRESETS.length;
+      const t = TIME_PRESETS[timeIdx];
+      scene.background = new THREE.Color(t.sky);
+      scene.fog = new THREE.Fog(t.sky, 32, 92);
+      ambientLight.intensity = t.amb;
+      sunLight.intensity = t.sun;
+      document.getElementById('time-text').textContent = t.label;
+    }
+    applyTimePreset(0);
+
+    // 조준 블록 외곽선 와이어프레임
+    const wireBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.012, 1.012, 1.012)),
+      new THREE.LineBasicMaterial({ color: 0x000000 })
+    );
+    scene.add(wireBox);
+
+    // =========================================================
+    // 5. DDA 복셀 레이캐스팅 (블록 조준)
+    // =========================================================
+    function raycastVoxel(origin, dir, maxDist = 6.5) {
+      let x = Math.floor(origin.x);
+      let y = Math.floor(origin.y);
+      let z = Math.floor(origin.z);
+
+      const stepX = dir.x > 0 ? 1 : -1;
+      const stepY = dir.y > 0 ? 1 : -1;
+      const stepZ = dir.z > 0 ? 1 : -1;
+
+      const tDeltaX = dir.x !== 0 ? Math.abs(1 / dir.x) : 1e9;
+      const tDeltaY = dir.y !== 0 ? Math.abs(1 / dir.y) : 1e9;
+      const tDeltaZ = dir.z !== 0 ? Math.abs(1 / dir.z) : 1e9;
+
+      let tMaxX = dir.x > 0 ? (x + 1 - origin.x) * tDeltaX : (origin.x - x) * tDeltaX;
+      let tMaxY = dir.y > 0 ? (y + 1 - origin.y) * tDeltaY : (origin.y - y) * tDeltaY;
+      let tMaxZ = dir.z > 0 ? (z + 1 - origin.z) * tDeltaZ : (origin.z - z) * tDeltaZ;
+      let normal = [0, 0, 0];
+
+      for (let i = 0; i < 60; i++) {
+        const id = getBlock(x, y, z);
+        if (id && id !== BLOCKS.WATER) {
+          return {
+            pos: [x, y, z],
+            placePos: [x + normal[0], y + normal[1], z + normal[2]],
+            id
+          };
+        }
+        if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+          if (tMaxX > maxDist) break;
+          x += stepX;
+          tMaxX += tDeltaX;
+          normal = [-stepX, 0, 0];
+        } else if (tMaxY < tMaxZ) {
+          if (tMaxY > maxDist) break;
+          y += stepY;
+          tMaxY += tDeltaY;
+          normal = [0, -stepY, 0];
+        } else {
+          if (tMaxZ > maxDist) break;
+          z += stepZ;
+          tMaxZ += tDeltaZ;
+          normal = [0, 0, -stepZ];
+        }
+      }
+      return null;
+    }
+
+    // =========================================================
+    // 6. 플레이어 상태, 인벤토리 UI, 블록 채굴/설치 로직
+    // =========================================================
+    const spawnY = Math.max(WATER_LEVEL + 3, getTerrainHeight(48, 48) + 3);
+    const player = {
+      pos: new THREE.Vector3(48.5, spawnY, 48.5),
+      vel: new THREE.Vector3(),
+      yaw: 0,
+      pitch: -0.15,
+      grounded: false,
+      flying: false
+    };
+
+    const keys = {};
+    const touchState = { fwd: 0, right: 0, jump: false, descend: false, joyId: null, lookId: null, lx: 0, ly: 0 };
+    let selectedSlot = 0;
+    let lastJumpTap = 0;
+    let targetHit = null;
+
+    function updateHotbarUI() {
+      const hotbarEl = document.getElementById('hotbar');
+      hotbarEl.innerHTML = '';
+
+      hotbarIds.forEach((id, idx) => {
+        const slot = document.createElement('div');
+        slot.className = 'slot' + (idx === selectedSlot ? ' active' : '');
+        slot.innerHTML = `<span class="slot-num">${idx + 1}</span><span class="slot-count">${player.flying ? '∞' : inventory[id]}</span>`;
+
+        const iconCnv = document.createElement('canvas');
+        iconCnv.width = iconCnv.height = 16;
+        iconCnv.getContext('2d').drawImage(thumbCanvases[id], 0, 0);
+        slot.appendChild(iconCnv);
+
+        slot.addEventListener('click', () => {
+          selectedSlot = idx;
+          updateHotbarUI();
+        });
+        hotbarEl.appendChild(slot);
+      });
+
+      const curId = hotbarIds[selectedSlot];
+      document.getElementById('selected-label').textContent =
+        `${BLOCK_META[curId].name} (${player.flying ? '무한' : inventory[curId] + '개'})`;
+    }
+    updateHotbarUI();
+
+    const invModal = document.getElementById('inv-modal');
+    function toggleInventoryModal(open) {
+      invModal.classList.toggle('hidden', !open);
+      if (!open) return;
+
+      const grid = document.getElementById('inv-grid');
+      grid.innerHTML = '';
+
+      ALL_PLACEABLE.forEach(id => {
+        const card = document.createElement('div');
+        card.className = 'inv-card' + (hotbarIds[selectedSlot] === id ? ' selected' : '');
+
+        const iconCnv = document.createElement('canvas');
+        iconCnv.width = iconCnv.height = 16;
+        iconCnv.getContext('2d').drawImage(thumbCanvases[id], 0, 0);
+        card.appendChild(iconCnv);
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'inv-name';
+        nameEl.textContent = BLOCK_META[id].name;
+
+        const qtyEl = document.createElement('div');
+        qtyEl.className = 'inv-qty';
+        qtyEl.textContent = player.flying ? '보유: ∞' : `보유: ${inventory[id]}개`;
+
+        card.append(nameEl, qtyEl);
+        card.addEventListener('click', () => {
+          const existingIdx = hotbarIds.indexOf(id);
+          if (existingIdx !== -1) selectedSlot = existingIdx;
+          else hotbarIds[selectedSlot] = id;
+          updateHotbarUI();
+          toggleInventoryModal(false);
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function breakBlock() {
+      if (!targetHit) return;
+      const [x, y, z] = targetHit.pos;
+      if (y <= 0) return; // 최하단 기반암 보호
+      const brokenId = targetHit.id;
+      if (setBlock(x, y, z, BLOCKS.AIR, true)) {
+        inventory[brokenId] = (inventory[brokenId] || 0) + 1;
+        playSound('break');
+        updateHotbarUI();
+      }
+    }
+
+    function placeBlock() {
+      if (!targetHit) return;
+      const id = hotbarIds[selectedSlot];
+      if (!player.flying && inventory[id] <= 0) return;
+
+      const [x, y, z] = targetHit.placePos;
+      if (!inBounds(x, y, z)) return;
+      const existing = getBlock(x, y, z);
+      if (existing !== BLOCKS.AIR && existing !== BLOCKS.WATER) return;
+
+      // 플레이어 몸과 겹치는지 확인
+      const overlapX = Math.abs(player.pos.x - (x + 0.5)) < 0.78;
+      const overlapZ = Math.abs(player.pos.z - (z + 0.5)) < 0.78;
+      const overlapY = (y + 1 > player.pos.y) && (y < player.pos.y + 1.72);
+      if (overlapX && overlapZ && overlapY) return;
+
+      if (setBlock(x, y, z, id, true)) {
+        if (!player.flying) inventory[id]--;
+        playSound('place');
+        updateHotbarUI();
+      }
+    }
+
+    function toggleFlyMode() {
+      player.flying = !player.flying;
+      player.vel.y = 0;
+      document.getElementById('mode-text').textContent = player.flying ? '비행(크리에이티브)' : '서바이벌';
+      document.getElementById('btn-descend').style.display = player.flying ? 'flex' : 'none';
+      updateHotbarUI();
+    }
+
+    function triggerJump() {
+      const now = performance.now();
+      if (now - lastJumpTap < 280) {
+        toggleFlyMode();
+        lastJumpTap = 0;
+      } else {
+        lastJumpTap = now;
+        if (!player.flying && player.grounded) {
+          player.vel.y = 7.9;
+          player.grounded = false;
+          playSound('jump');
+        }
+      }
+    }
+
+    // =========================================================
+    // 7. UI 버튼, 키보드 및 모바일 터치 이벤트 연결
+    // =========================================================
+    document.getElementById('btn-start').addEventListener('click', () => {
+      document.getElementById('start-modal').classList.add('hidden');
+      playSound('place');
+    });
+
+    document.getElementById('btn-inv').addEventListener('click', () => {
+      toggleInventoryModal(invModal.classList.contains('hidden'));
+    });
+    document.getElementById('btn-close-inv').addEventListener('click', () => toggleInventoryModal(false));
+    document.getElementById('btn-refill').addEventListener('click', () => {
+      ALL_PLACEABLE.forEach(id => inventory[id] += 64);
+      updateHotbarUI();
+      toggleInventoryModal(true);
+    });
+
+    document.getElementById('btn-time').addEventListener('click', () => applyTimePreset(timeIdx + 1));
+    document.getElementById('btn-pad').addEventListener('click', () => {
+      document.getElementById('touch-controls').classList.toggle('hidden');
+    });
+    document.getElementById('btn-spawn').addEventListener('click', () => {
+      const sy = Math.max(WATER_LEVEL + 3, getTerrainHeight(48, 48) + 3);
+      player.pos.set(48.5, sy, 48.5);
+      player.vel.set(0, 0, 0);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!keys[e.code]) {
+        if (e.code === 'KeyI' || e.code === 'KeyB') toggleInventoryModal(invModal.classList.contains('hidden'));
+        if (e.code === 'KeyT') applyTimePreset(timeIdx + 1);
+        if (e.code === 'KeyF' || e.code === 'KeyZ') breakBlock();
+        if (e.code === 'KeyE' || e.code === 'KeyX') placeBlock();
+        if (e.code >= 'Digit1' && e.code <= 'Digit9') {
+          selectedSlot = Number(e.code.replace('Digit', '')) - 1;
+          updateHotbarUI();
+        }
+        if (e.code === 'Space') triggerJump();
+      }
+      keys[e.code] = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+    });
+
+    // 모바일 조이스틱
+    const joyZone = document.getElementById('joystick-zone');
+    const joyKnob = document.getElementById('joystick-knob');
+
+    joyZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (touchState.joyId === null) {
+        touchState.joyId = e.changedTouches[0].identifier;
+      }
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.joyId) {
+          const rect = joyZone.getBoundingClientRect();
+          let dx = t.clientX - (rect.left + rect.width / 2);
+          let dy = t.clientY - (rect.top + rect.height / 2);
+          const dist = Math.hypot(dx, dy);
+          const maxR = 36;
+          if (dist > maxR) {
+            dx = (dx / dist) * maxR;
+            dy = (dy / dist) * maxR;
+          }
+          joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+          touchState.right = dx / maxR;
+          touchState.fwd = -dy / maxR;
+        }
+      }
+    }, { passive: false });
+
+    const resetJoy = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.joyId) {
+          touchState.joyId = null;
+          touchState.fwd = 0;
+          touchState.right = 0;
+          joyKnob.style.transform = 'translate(-50%, -50%)';
+        }
+      }
+    };
+    joyZone.addEventListener('touchend', resetJoy);
+    joyZone.addEventListener('touchcancel', resetJoy);
+
+    // 화면 드래그 시점 회전
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (touchState.lookId === null) {
+        const t = e.changedTouches[0];
+        touchState.lookId = t.identifier;
+        touchState.lx = t.clientX;
+        touchState.ly = t.clientY;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.lookId) {
+          player.yaw -= (t.clientX - touchState.lx) * 0.0062;
+          player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - (t.clientY - touchState.ly) * 0.0062));
+          touchState.lx = t.clientX;
+          touchState.ly = t.clientY;
+        }
+      }
+    }, { passive: false });
+
+    const resetLook = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchState.lookId) touchState.lookId = null;
+      }
+    };
+    canvas.addEventListener('touchend', resetLook);
+    canvas.addEventListener('touchcancel', resetLook);
+
+    // 모바일 우측 액션 버튼
+    document.getElementById('btn-break').addEventListener('touchstart', (e) => { e.preventDefault(); breakBlock(); }, { passive: false });
+    document.getElementById('btn-place').addEventListener('touchstart', (e) => { e.preventDefault(); placeBlock(); }, { passive: false });
+    document.getElementById('btn-jump').addEventListener('touchstart', (e) => { e.preventDefault(); touchState.jump = true; triggerJump(); }, { passive: false });
+    document.getElementById('btn-jump').addEventListener('touchend', () => { touchState.jump = false; });
+    document.getElementById('btn-descend').addEventListener('touchstart', (e) => { e.preventDefault(); touchState.descend = true; }, { passive: false });
+    document.getElementById('btn-descend').addEventListener('touchend', () => { touchState.descend = false; });
+
+    // =========================================================
+    // 8. 충돌 감지 및 메인 게임 루프
+    // =========================================================
+    function checkCollision(px, py, pz) {
+      const r = 0.3;
+      const h = 1.7;
+      for (let bx = Math.floor(px - r); bx <= Math.floor(px + r); bx++) {
+        for (let by = Math.floor(py); by <= Math.floor(py + h); by++) {
+          for (let bz = Math.floor(pz - r); bz <= Math.floor(pz + r); bz++) {
+            const id = getBlock(bx, by, bz);
+            if (id && BLOCK_META[id].solid) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    let lastTime = performance.now();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // 시점 회전 (방향키)
+      if (keys['ArrowLeft'])  player.yaw += 2.1 * dt;
+      if (keys['ArrowRight']) player.yaw -= 2.1 * dt;
+      if (keys['ArrowUp'])    player.pitch += 1.8 * dt;
+      if (keys['ArrowDown'])  player.pitch -= 1.8 * dt;
+      player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch));
+
+      // 이동 계산
+      const fwd = touchState.fwd + (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+      const right = touchState.right + (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+      const speed = player.flying ? 10.0 : 5.6;
+
+      player.vel.x = (-Math.sin(player.yaw) * fwd + Math.cos(player.yaw) * right) * speed;
+      player.vel.z = (-Math.cos(player.yaw) * fwd - Math.sin(player.yaw) * right) * speed;
+
+      if (player.flying) {
+        const up = (keys['Space'] || touchState.jump) ? 7.5 : 0;
+        const down = (keys['ShiftLeft'] || keys['ShiftRight'] || touchState.descend) ? 7.5 : 0;
+        player.vel.y = up - down;
+      } else {
+        player.vel.y -= 22.0 * dt;
+        if ((keys['Space'] || touchState.jump) && player.grounded) {
+          player.vel.y = 7.9;
+          player.grounded = false;
+        }
+      }
+
+      // 축별 충돌 처리
+      if (!checkCollision(player.pos.x + player.vel.x * dt, player.pos.y, player.pos.z)) {
+        player.pos.x += player.vel.x * dt;
+      }
+      if (!checkCollision(player.pos.x, player.pos.y, player.pos.z + player.vel.z * dt)) {
+        player.pos.z += player.vel.z * dt;
+      }
+      if (!checkCollision(player.pos.x, player.pos.y + player.vel.y * dt, player.pos.z)) {
+        player.pos.y += player.vel.y * dt;
+        player.grounded = false;
+      } else {
+        if (player.vel.y < 0) player.grounded = true;
+        player.vel.y = 0;
+      }
+
+      // 맵 경계 제한
+      player.pos.x = Math.max(1.2, Math.min(WORLD_X - 1.2, player.pos.x));
+      player.pos.z = Math.max(1.2, Math.min(WORLD_Z - 1.2, player.pos.z));
+      if (player.pos.y < 1) player.pos.y = 20;
+
+      // 카메라 및 레이캐스팅 업데이트
+      camera.position.set(player.pos.x, player.pos.y + 1.56, player.pos.z);
+      camera.quaternion.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+
+      const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+      targetHit = raycastVoxel(camera.position, lookDir);
+
+      wireBox.visible = !!targetHit;
+      if (targetHit) {
+        wireBox.position.set(targetHit.pos[0] + 0.5, targetHit.pos[1] + 0.5, targetHit.pos[2] + 0.5);
+      }
+
+      document.getElementById('coords-text').textContent =
+        `${Math.floor(player.pos.x)}, ${Math.floor(player.pos.y)}, ${Math.floor(player.pos.z)}`;
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = animate;
+  </script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

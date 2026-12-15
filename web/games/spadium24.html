@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>스파디움24 힐링 타이쿤 (SPADIUM 24 Healing Tycoon)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #6b5341;
+            font-family: 'Noto Sans KR', sans-serif;
+            touch-action: none;
+        }
+        .font-jua { font-family: 'Jua', sans-serif; }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 사진 속 로고 외곽선 스타일 */
+        .logo-main {
+            text-shadow:
+                -2px -2px 0 #2e1a0f,
+                 2px -2px 0 #2e1a0f,
+                -2px  2px 0 #2e1a0f,
+                 2px  2px 0 #2e1a0f,
+                 0px  4px 0 #2e1a0f;
+        }
+        .logo-sub {
+            text-shadow:
+                -1.5px -1.5px 0 #3d2314,
+                 1.5px -1.5px 0 #3d2314,
+                -1.5px  1.5px 0 #3d2314,
+                 1.5px  1.5px 0 #3d2314,
+                 0px    3px   0 #3d2314;
+        }
+        /* 사진 속 크림/우드 카드 & 버튼 스타일 */
+        .tycoon-card {
+            background: linear-gradient(180deg, #fffdf7 0%, #f5e6cc 100%);
+            border: 2.5px solid #784828;
+            box-shadow: 0 3px 0 #4d2c16, 0 5px 12px rgba(0,0,0,0.3);
+        }
+        .tycoon-pill {
+            background: rgba(54, 37, 24, 0.85);
+            border: 2px solid #8a5636;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.45), 0 2px 4px rgba(0,0,0,0.25);
+        }
+        .plus-btn {
+            background: linear-gradient(180deg, #8ce99a 0%, #37b24d 100%);
+            border: 2px solid #2b4c28;
+            box-shadow: 0 2px 0 #1e381c;
+            color: #fff;
+            text-shadow: 0 1px 1px #1e381c;
+        }
+        .plus-btn:active { transform: translateY(1px); }
+
+        .bottom-dock-btn {
+            background: linear-gradient(180deg, #fffdf8 0%, #edd8b8 100%);
+            border: 2.5px solid #784828;
+            box-shadow: 0 4px 0 #4d2c16, 0 6px 12px rgba(0,0,0,0.35);
+            transition: transform 0.08s;
+        }
+        .bottom-dock-btn:hover { filter: brightness(1.03); }
+        .bottom-dock-btn:active, .bottom-dock-btn.selected {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #4d2c16;
+            background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+        }
+
+        .side-icon-btn {
+            filter: drop-shadow(0 3px 4px rgba(0,0,0,0.45));
+            transition: transform 0.1s;
+        }
+        .side-icon-btn:hover { transform: scale(1.07); }
+        .side-icon-btn:active { transform: scale(0.95); }
+
+        /* 3D 공간 위 동적 말풍선 & +100 Gold 코인 오버레이 */
+        .world-bubble {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            white-space: nowrap;
+            transition: opacity 0.2s;
+        }
+        .speech-bubble {
+            background: #fffdf7;
+            border: 2px solid #5c3722;
+            border-radius: 14px;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 800;
+            color: #3d2314;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.25);
+            position: relative;
+        }
+        .speech-bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -6px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 6px 5px 0;
+            border-style: solid;
+            border-color: #5c3722 transparent transparent;
+        }
+        .gold-popup {
+            pointer-events: auto;
+            cursor: pointer;
+            animation: bounce-coin 1.2s infinite ease-in-out;
+        }
+        @keyframes bounce-coin {
+            0%, 100% { transform: translate(-50%, -100%) scale(1); }
+            50% { transform: translate(-50%, -112%) scale(1.06); }
+        }
+        @keyframes fever-glow {
+            0%, 100% { box-shadow: 0 0 12px #fbbf24; }
+            50% { box-shadow: 0 0 24px #f59e0b; }
+        }
+        .fever-active { animation: fever-glow 0.8s infinite; }
+
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #e6d2b5; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb { background: #8c583a; border-radius: 8px; }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- 3D 아이소메트릭 타이쿤 캔버스 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 3D 좌표 투영 레이어 (구역 라벨, 손님 말풍선, +100 Gold 팝업) -->
+    <div id="world-overlay" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+    <!-- =====================================================================
+         상단 HUD (사진 속 스파디움24 힐링 타이쿤 상단 UI 1:1 재현)
+         ===================================================================== -->
+    <div class="absolute top-0 left-0 w-full p-2 sm:p-3 pointer-events-none z-20 flex flex-col gap-2">
+        <!-- 최상단 바: 좌측 로고 + 중앙 재화/에너지 바 + 우측 시간/인원 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- 좌측 상단: 스파디움24 힐링 타이쿤 로고 (사진 그대로) -->
+            <div class="flex flex-col items-start pointer-events-auto cursor-pointer" onclick="resetCameraView()" title="클릭 시 기본 시점 복귀">
+                <div class="font-jua text-2xl sm:text-3xl md:text-4xl leading-none tracking-tight">
+                    <span class="text-[#7dd3fc] logo-main">스파디움</span><span class="text-[#fbbf24] logo-main">24</span>
+                </div>
+                <div class="font-jua text-xs sm:text-sm md:text-base text-[#fde047] logo-sub -mt-0.5 pl-1">
+                    힐링 타이쿤
+                </div>
+            </div>
+
+            <!-- 중앙: Lv.12 / 골드 / 보석 / 하트 / 번개 게이지 (사진 순서 100% 일치) -->
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 pointer-events-auto">
+                <!-- 별 레벨 12 + 경험치 바 -->
+                <div class="tycoon-pill rounded-full pr-2.5 pl-0.5 py-0.5 flex items-center gap-1.5">
+                    <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-b from-sky-300 to-blue-600 border-2 border-[#23395d] flex items-center justify-center font-jua text-white text-xs sm:text-sm shadow">
+                        <span id="hud-level">12</span>
+                    </div>
+                    <div class="w-12 sm:w-20 h-3 bg-[#24170e] rounded-full overflow-hidden border border-[#6e472b]">
+                        <div id="hud-xp-bar" class="h-full bg-gradient-to-r from-sky-400 to-cyan-200 transition-all duration-300" style="width: 68%;"></div>
+                    </div>
+                </div>
+
+                <!-- 골드 ($) -->
+                <div class="tycoon-pill rounded-full px-1.5 py-0.5 flex items-center gap-1.5">
+                    <div class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-gradient-to-b from-yellow-300 to-amber-500 border-2 border-amber-900 flex items-center justify-center font-jua text-amber-950 text-xs sm:text-sm shadow">$</div>
+                    <span id="hud-gold" class="font-jua text-white text-xs sm:text-sm min-w-[44px] text-right">2,500</span>
+                    <button onclick="openModal('shop')" class="plus-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center font-black text-xs cursor-pointer">+</button>
+                </div>
+
+                <!-- 보석 (💎) -->
+                <div class="tycoon-pill rounded-full px-1.5 py-0.5 flex items-center gap-1.5">
+                    <span class="text-base sm:text-lg leading-none drop-shadow">💎</span>
+                    <span id="hud-gems" class="font-jua text-white text-xs sm:text-sm min-w-[28px] text-right">120</span>
+                    <button onclick="openModal('shop')" class="plus-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center font-black text-xs cursor-pointer">+</button>
+                </div>
+
+                <!-- 하트 인기도 (❤️) -->
+                <div class="tycoon-pill rounded-full px-1.5 py-0.5 flex items-center gap-1.5">
+                    <span class="text-base sm:text-lg leading-none drop-shadow">❤️</span>
+                    <span id="hud-hearts" class="font-jua text-white text-xs sm:text-sm min-w-[30px] text-right">480</span>
+                    <button onclick="collectAllPopups()" title="모든 코인/하트 일괄 수거 [Space]" class="plus-btn w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center font-black text-xs cursor-pointer">+</button>
+                </div>
+
+                <!-- 번개 피버 게이지 (⚡) -->
+                <button id="fever-btn" onclick="triggerFeverMode()" title="피버 타임 발동! 손님 이동 및 수익 2배 [F]" class="tycoon-pill rounded-full pr-2.5 pl-1 py-0.5 flex items-center gap-1.5 cursor-pointer hover:brightness-110">
+                    <span class="text-base sm:text-lg leading-none">⚡</span>
+                    <div class="w-14 sm:w-24 h-3 bg-[#24170e] rounded-full overflow-hidden border border-[#6e472b]">
+                        <div id="hud-fever-bar" class="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-yellow-200 transition-all duration-200" style="width: 85%;"></div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- 우측 상단: 시계 (오전 10:30) + 인원 (84/150) -->
+            <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                <div class="tycoon-pill rounded-full px-2.5 py-1 flex items-center gap-1.5 text-white font-jua text-xs sm:text-sm">
+                    <span>🕒</span>
+                    <span id="hud-clock">오전 10:30</span>
+                </div>
+                <div class="tycoon-pill rounded-full px-2.5 py-1 flex items-center gap-1.5 text-white font-jua text-xs sm:text-sm">
+                    <span>👥</span>
+                    <span id="hud-guests">84/150</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 중단 좌측 & 우측 사이드 요소 -->
+        <div class="flex items-start justify-between mt-0.5">
+            <!-- 좌측: 현재 미션 카드 (사진 그대로: '현재 미션: 북카페 만화책 확충하기 (2/5)') -->
+            <div id="mission-card" class="tycoon-card rounded-2xl p-2.5 sm:p-3 max-w-[235px] sm:max-w-[265px] pointer-events-auto relative transition-all">
+                <button onclick="document.getElementById('mission-card').classList.add('hidden')" class="absolute top-1.5 right-2 text-[#8c583a] hover:text-[#4f2f18] font-black text-xs cursor-pointer">✕</button>
+                <div class="flex items-center gap-2.5 pr-3">
+                    <div class="w-10 h-10 rounded-xl bg-[#e8d2b0] border-2 border-[#9c6644] flex items-center justify-center text-xl shrink-0 shadow-inner">
+                        📕
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="text-[11px] font-black text-[#4f2f18]">현재 미션:</span>
+                        <span id="active-mission-title" class="text-xs sm:text-[13px] font-bold text-[#6e4226] leading-tight">북카페 만화책 확충하기</span>
+                        <div class="flex items-center gap-2 mt-0.5">
+                            <span id="active-mission-progress" class="font-jua text-xs sm:text-sm text-[#784828]">(2/5)</span>
+                            <button id="active-mission-action" onclick="quickCompleteMissionStep()" class="bg-amber-400 hover:bg-amber-300 text-[#3d2314] font-jua text-[10px] px-2 py-0.5 rounded-md border border-[#784828] cursor-pointer">
+                                확충하기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 우측 세로 사이드바 아이콘: 이벤트 / 우편함 / 설정 (사진과 동일) -->
+            <div class="flex flex-col items-center gap-2.5 pr-1 pointer-events-auto">
+                <button onclick="openModal('event')" class="side-icon-btn flex flex-col items-center cursor-pointer">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-b from-amber-200 to-orange-400 border-2 border-[#5c3722] flex items-center justify-center text-2xl shadow">
+                        🎁
+                    </div>
+                    <span class="font-jua text-[11px] sm:text-xs text-white logo-sub -mt-1">이벤트</span>
+                </button>
+
+                <button onclick="openModal('mail')" class="side-icon-btn flex flex-col items-center relative cursor-pointer">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-b from-white to-stone-200 border-2 border-[#5c3722] flex items-center justify-center text-2xl shadow">
+                        ✉️
+                    </div>
+                    <span id="mail-badge" class="absolute -top-1 -right-0.5 w-3.5 h-3.5 rounded-full bg-red-500 border border-white"></span>
+                    <span class="font-jua text-[11px] sm:text-xs text-white logo-sub -mt-1">우편함</span>
+                </button>
+
+                <button onclick="openModal('settings')" class="side-icon-btn flex flex-col items-center cursor-pointer">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-b from-slate-200 to-slate-400 border-2 border-[#5c3722] flex items-center justify-center text-2xl shadow">
+                        ⚙️
+                    </div>
+                    <span class="font-jua text-[11px] sm:text-xs text-white logo-sub -mt-1">설정</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 중앙 플로팅 토스트 메시지 -->
+    <div id="toast-area" class="absolute top-28 left-1/2 -translate-x-1/2 pointer-events-none z-30 flex flex-col items-center gap-1"></div>
+
+    <!-- =====================================================================
+         하단 독 바 (사진 속 하단 좌측 4개 버튼 + 하단 우측 3개 버튼 1:1 재현)
+         ===================================================================== -->
+    <div class="absolute bottom-2.5 left-0 w-full px-2.5 sm:px-4 pointer-events-none z-20 flex items-end justify-between gap-2">
+        <!-- 하단 좌측: 미니게임/시점패드 + 건설/배치 + 도감 + 상점 -->
+        <div class="flex items-end gap-1.5 sm:gap-2.5 pointer-events-auto">
+            <!-- 작은 게임패드/직접 탐험 모드 토글 버튼 -->
+            <button id="walk-mode-btn" onclick="toggleWalkMode()" title="직접 걸어다니며 탐험하기 / 전체 뷰 전환 [G]" class="bottom-dock-btn selected w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex flex-col items-center justify-center cursor-pointer mb-0.5">
+                <span class="text-xl sm:text-2xl leading-none">🎮</span>
+            </button>
+
+            <button onclick="openModal('build')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer">
+                <span class="text-2xl sm:text-3xl leading-none">🛠️</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">건설/배치</span>
+            </button>
+
+            <button onclick="openModal('book')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer">
+                <span class="text-2xl sm:text-3xl leading-none">📔</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">도감</span>
+            </button>
+
+            <button onclick="openModal('shop')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer">
+                <span class="text-2xl sm:text-3xl leading-none">🏪</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">상점</span>
+            </button>
+        </div>
+
+        <!-- 하단 중앙 키보드 단축키 안내 (PC) -->
+        <div id="shortcut-bar" class="hidden lg:flex tycoon-pill rounded-full px-3.5 py-1 text-[11px] text-[#fff8eb] items-center gap-2.5 mb-1">
+            <span>⌨️ <strong>WASD/방향키</strong> 이동</span>
+            <span>|</span>
+            <span><strong>Space</strong> 비밀문·먹기·자기·수면캡슐 숨기</span>
+            <span>|</span>
+            <span><strong>Shift</strong> 살금걷기</span>
+            <span>|</span>
+            <span><strong>G</strong> 전체뷰 전환</span>
+        </div>
+
+        <!-- 하단 우측: 직원 + 미션 + 연구 -->
+        <div class="flex items-end gap-1.5 sm:gap-2.5 pointer-events-auto">
+            <button onclick="openModal('staff')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer">
+                <span class="text-2xl sm:text-3xl leading-none">🧑‍💼</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">직원</span>
+            </button>
+
+            <button onclick="openModal('missions')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer relative">
+                <span class="text-2xl sm:text-3xl leading-none">📋</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">미션</span>
+            </button>
+
+            <button onclick="openModal('research')" class="bottom-dock-btn w-15 sm:w-20 h-16 sm:h-20 rounded-2xl flex flex-col items-center justify-center px-1.5 cursor-pointer">
+                <span class="text-2xl sm:text-3xl leading-none">🧪</span>
+                <span class="font-jua text-[11px] sm:text-xs text-[#4f2f18] mt-1">연구</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         모바일 & 마우스 터치용 가상 조이스틱 & 액션 버튼 (직접 3D 탐험 모드)
+         ===================================================================== -->
+    <div id="mobile-controls" class="fixed bottom-24 left-0 w-full px-4 pointer-events-none z-20 flex items-end justify-between">
+        <!-- 좌측 가상 조이스틱 -->
+        <div id="joy-zone" class="w-28 h-28 rounded-full bg-[#3d2314]/45 border-2 border-[#fff8eb]/60 backdrop-blur-xs relative pointer-events-auto touch-none flex items-center justify-center shadow-lg">
+            <div id="joy-stick" class="w-11 h-11 rounded-full bg-gradient-to-b from-amber-200 to-amber-500 border-2 border-[#4f2f18] shadow-md pointer-events-none"></div>
+        </div>
+
+        <!-- 우측 행동 & 은신 버튼 -->
+        <div class="flex flex-col items-end gap-2 pointer-events-auto">
+            <div class="flex items-center gap-2">
+                <button id="btn-sneak" ontouchstart="setSneak(true)" ontouchend="setSneak(false)" onmousedown="setSneak(true)" onmouseup="setSneak(false)" class="px-3.5 py-2 rounded-2xl bg-[#3d2314]/85 text-[#fff8eb] border-2 border-amber-300 font-jua text-xs sm:text-sm shadow-lg active:scale-95">
+                    🤫 살금걷기
+                </button>
+                <button onclick="rotateCameraStep(0.35)" class="w-10 h-10 rounded-2xl bg-[#3d2314]/85 text-[#fff8eb] border-2 border-amber-300 font-jua text-base shadow-lg active:scale-95" title="카메라 시점 회전">
+                    🔄
+                </button>
+            </div>
+            <button id="btn-action" onclick="triggerContextAction()" class="px-5 py-3 rounded-2xl bg-gradient-to-b from-amber-300 to-orange-500 text-[#3d2314] border-2 border-[#4f2f18] font-jua text-sm sm:text-base shadow-xl active:scale-95">
+                🚪 조사 / 숨기 [Space]
+            </button>
+        </div>
+    </div>
+
+    <!-- 상단 중앙 3D 탐험 상태 배지 (엄마 거리 & 배고픔/체력 & 비밀의 방 안내) -->
+    <div id="adventure-hud" class="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 pointer-events-none z-20 flex flex-wrap items-center justify-center gap-1.5 w-[94%] max-w-xl">
+        <div class="tycoon-pill rounded-full px-3 py-1 flex items-center gap-2 text-white font-jua text-xs sm:text-sm">
+            <span>🍙 배고픔</span>
+            <div class="w-16 sm:w-20 h-2.5 bg-[#24170e] rounded-full overflow-hidden border border-[#6e472b]">
+                <div id="adv-hunger-bar" class="h-full bg-gradient-to-r from-orange-400 to-yellow-300" style="width: 85%;"></div>
+            </div>
+        </div>
+        <div class="tycoon-pill rounded-full px-3 py-1 flex items-center gap-2 text-white font-jua text-xs sm:text-sm">
+            <span>💤 기력</span>
+            <div class="w-16 sm:w-20 h-2.5 bg-[#24170e] rounded-full overflow-hidden border border-[#6e472b]">
+                <div id="adv-energy-bar" class="h-full bg-gradient-to-r from-emerald-400 to-lime-300" style="width: 90%;"></div>
+            </div>
+        </div>
+        <div id="mom-alert-pill" class="tycoon-pill rounded-full px-3 py-1 flex items-center gap-1.5 text-amber-200 font-jua text-xs sm:text-sm">
+            <span>👩 엄마 거리:</span>
+            <span id="mom-dist-text">안전함</span>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         타이쿤 관리 모달 팝업 (건설/배치, 도감, 상점, 직원, 미션, 연구, 이벤트, 우편, 설정)
+         ===================================================================== -->
+    <div id="modal-backdrop" class="hidden absolute inset-0 bg-[#2b1a0e]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-40">
+        <div class="tycoon-card rounded-3xl w-full max-w-lg max-h-[82vh] flex flex-col overflow-hidden">
+            <!-- 모달 헤더 -->
+            <div class="bg-gradient-to-r from-[#8c583a] to-[#6e4226] px-5 py-3 flex items-center justify-between border-b-2 border-[#4f2f18]">
+                <div class="flex items-center gap-2">
+                    <span id="modal-icon" class="text-2xl">🛠️</span>
+                    <h2 id="modal-title" class="font-jua text-xl text-[#fff8eb]">시설 건설 및 업그레이드</h2>
+                </div>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-[#fff8eb] text-[#4f2f18] font-black text-sm border-2 border-[#4f2f18] hover:bg-amber-200 cursor-pointer">✕</button>
+            </div>
+
+            <!-- 모달 본문 -->
+            <div id="modal-body" class="p-4 overflow-y-auto flex flex-col gap-2.5 text-[#3d2314]">
+                <!-- JS로 동적 렌더링 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 스파디움24 힐링 타이쿤 (SPADIUM 24 Healing Tycoon)
+         * - 참조 이미지의 UI/UX, 7개 구역 아이소메트릭 레이아웃, 캐릭터/말풍선, 타이쿤 시스템을 1:1 재현.
+         */
+
+        // --- Web Audio API 효과음 및 힐링 로파이 BGM ---
+        const TycoonAudio = {
+            ctx: null,
+            muted: false,
+            bgmTimer: null,
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+                if (!this.bgmTimer) this.startCozyBGM();
+            },
+            playTone(freq, type, dur, vol = 0.12, slide = null) {
+                if (this.muted || !this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                if (slide) osc.frequency.exponentialRampToValueAtTime(slide, this.ctx.currentTime + dur);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + dur);
+            },
+            coin() {
+                this.playTone(987.77, 'sine', 0.09, 0.14);
+                setTimeout(() => this.playTone(1318.51, 'sine', 0.18, 0.14), 70);
+            },
+            upgrade() {
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'triangle', 0.16, 0.15), i * 65);
+                });
+            },
+            click() {
+                this.playTone(620, 'sine', 0.05, 0.08, 760);
+            },
+            fever() {
+                [440, 554, 659, 880, 1108].forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'sawtooth', 0.18, 0.1), i * 60);
+                });
+            },
+            startCozyBGM() {
+                // 잔잔한 어쿠스틱 찜질방 힐링 코드 진행
+                const chords = [
+                    [261.63, 329.63, 392.00], // Cmaj
+                    [220.00, 261.63, 329.63], // Am
+                    [174.61, 220.00, 261.63], // Fmaj
+                    [196.00, 246.94, 293.66]  // Gmaj
+                ];
+                let idx = 0;
+                this.bgmTimer = setInterval(() => {
+                    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+                    const chord = chords[idx % chords.length];
+                    chord.forEach((freq, noteIdx) => {
+                        setTimeout(() => this.playTone(freq, 'sine', 0.85, 0.025), noteIdx * 180);
+                    });
+                    idx++;
+                }, 2200);
+            }
+        };
+
+        // --- 타이쿤 게임 상태 데이터 ---
+        const game = {
+            level: 12,
+            xp: 68,
+            xpMax: 100,
+            gold: 2500,
+            gems: 120,
+            hearts: 480,
+            fever: 85,
+            feverActive: false,
+            feverTimer: 0,
+            timeMinutes: 10 * 60 + 30, // 오전 10:30 시작 (사진 그대로!)
+            baseGuestCount: 80,
+            maxGuests: 150,
+            simSpeed: 1,
+            activeModal: null,
+            selectedFacilityIndex: 0
+        };
+
+        // 사진 속 7개 시설 업그레이드 데이터
+        const facilities = [
+            {
+                id: 'book_cafe',
+                name: '북카페 & 만화 라운지',
+                zoneLabel: '북카페 & 만화 라운지',
+                level: 2,
+                maxLevel: 10,
+                cost: 400,
+                income: 120,
+                icon: '📚',
+                desc: '빈백 쇼파와 복층 다락의 인기 만화책을 확충해 손님 만족도와 체류 수익을 높입니다.',
+                pos: { x: -14.5, y: 1.5, z: 1.5 }
+            },
+            {
+                id: 'jjimjil_spa',
+                name: '찜질스파 & 사우나',
+                zoneLabel: '찜질스파 & 사우나',
+                level: 3,
+                maxLevel: 10,
+                cost: 550,
+                income: 180,
+                icon: '♨️',
+                desc: '황토·돌 불가마와 참숯 화로, 폭포수 온냉탕의 온도를 최적화하여 팁 확률을 높입니다.',
+                pos: { x: 1.5, y: 2.2, z: -10.5 }
+            },
+            {
+                id: 'snack_corner',
+                name: '스낵 코너 / 푸드코트',
+                zoneLabel: '스낵 코너 / 푸드코트',
+                level: 2,
+                maxLevel: 10,
+                cost: 350,
+                income: 140,
+                icon: '🥚',
+                desc: '맥반석 구운계란, 살얼음 식혜, 컵라면 메뉴를 업그레이드하여 추가 매출을 올립니다.',
+                pos: { x: 4.5, y: 1.5, z: 2.2 }
+            },
+            {
+                id: 'healing_lawn',
+                name: '안마의자 & 해먹 힐링존',
+                zoneLabel: '',
+                level: 2,
+                maxLevel: 10,
+                cost: 450,
+                income: 150,
+                icon: '💆',
+                desc: '최신형 전신 안마의자와 흔들 해먹을 배치해 하트(인기도)를 빠르게 모읍니다.',
+                pos: { x: 3.5, y: 1.2, z: 12.2 }
+            },
+            {
+                id: 'active_zone',
+                name: '액티브 존 (탁구 & 당구)',
+                zoneLabel: '액티브 존',
+                level: 2,
+                maxLevel: 10,
+                cost: 500,
+                income: 165,
+                icon: '🏓',
+                desc: '탁구대와 포켓볼 당구대, 런닝머신을 정비해 젊은 커플과 학생 손님을 끌어모읍니다.',
+                pos: { x: 15.2, y: 1.5, z: 4.2 }
+            },
+            {
+                id: 'sleep_capsule',
+                name: '2층 수면캡슐',
+                zoneLabel: '수면캡슐',
+                level: 3,
+                maxLevel: 10,
+                cost: 650,
+                income: 220,
+                icon: '🛌',
+                desc: '2층 구조의 아늑한 수면캡슐 방음과 매트리스를 강화해 숙박 요금을 대폭 인상합니다.',
+                pos: { x: 20.4, y: 2.4, z: -8.5 }
+            }
+        ];
+
+        // 직원 고용 & 레벨업 데이터
+        const staffList = [
+            { id: 'receptionist', name: '카운터 매니저 지수', role: '입장 정산 속도 +25% & 자동 코인 수거', level: 2, cost: 500, icon: '👩‍💼' },
+            { id: 'sauna_master', name: '불가마 장인 김씨', role: '찜질스파 만족도 및 팁 금액 +30%', level: 1, cost: 650, icon: '🧖‍♂️' },
+            { id: 'snack_chef', name: '푸드코트 이모님', role: '스낵 코너 음식 조리 및 수익 +35%', level: 2, cost: 480, icon: '👩‍🍳' },
+            { id: 'cleaner', name: '만화방 정리 요정 민수', role: '북카페 & 수면캡슐 회전율 +25%', level: 1, cost: 420, icon: '🧹' }
+        ];
+
+        // 연구 트리 데이터
+        const researchList = [
+            { id: 'ticket_price', name: '프리미엄 입장권 개편', desc: '모든 손님의 기본 입장료(+100 Gold)가 25% 증가합니다.', level: 1, max: 5, cost: 800, icon: '🎫' },
+            { id: 'auto_collect', name: '자석 팁 회수 시스템', desc: '바닥에 떨어진 골드와 하트를 자동으로 빠르게 흡수합니다.', level: 0, max: 3, cost: 1000, icon: '🧲' },
+            { id: 'capacity_up', name: '스파디움24 수용인원 확장', desc: '최대 손님 수용 인원이 +30명 증가합니다.', level: 1, max: 5, cost: 900, icon: '🏛️' },
+            { id: 'fever_boost', name: '피버 타임 지속시간 연장', desc: '번개 피버 모드의 지속시간이 5초씩 늘어납니다.', level: 1, max: 5, cost: 750, icon: '⚡' }
+        ];
+
+        // 미션 리스트 (첫 번째 미션은 사진 속 '북카페 만화책 확충하기 (2/5)')
+        const missions = [
+            { id: 'm1', title: '북카페 만화책 확충하기', current: 2, target: 5, rewardGold: 800, rewardGems: 15, claimed: false },
+            { id: 'm2', title: '스낵 코너 식혜 & 계란 판매하기', current: 6, target: 10, rewardGold: 600, rewardGems: 10, claimed: false },
+            { id: 'm3', title: '수면캡슐 손님 맞이하기', current: 4, target: 8, rewardGold: 900, rewardGems: 20, claimed: false }
+        ];
+
+        // 도감 데이터
+        const encyclopedia = [
+            { name: '단골 할머니', tag: '찜질스파 단골', desc: '황토 불가마와 온탕을 가장 좋아하며 넉넉한 하트를 선물합니다.', unlocked: true, icon: '👵' },
+            { name: '만화덕후 여학생', tag: '북카페 단골', desc: '빈백에 파묻혀 "만화책 꿀잼!"을 외치며 하루 종일 독서를 즐깁니다.', unlocked: true, icon: '👧' },
+            { name: '직장인 커플', tag: '액티브존 단골', desc: '탁구와 포켓볼 한 판 후 스낵 코너에서 식혜를 마십니다.', unlocked: true, icon: '💑' },
+            { name: '야근 탈출 회사원', tag: '수면캡슐 단골', desc: '안마의자에서 피로를 풀고 2층 수면캡슐에서 꿀잠을 잡니다.', unlocked: true, icon: '👔' },
+            { name: 'VIP 황금 수건 손님', tag: '희귀 손님', desc: '방문 시 +300 Gold의 엄청난 팁을 남기는 전설의 단골입니다.', unlocked: false, icon: '👑' }
+        ];
+
+        let mailClaimed = false;
+        let eventClaimed = false;
+
+        // Three.js 핵심 전역 객체 및 카메라 상태
+        let scene, camera, renderer;
+        const clock = new THREE.Clock();
+        const DEFAULT_CAM_ANGLE = -0.68;
+        let camAngle = DEFAULT_CAM_ANGLE;
+        let camZoom = 0.92;
+        const camTarget = new THREE.Vector3(-11.4, 1.0, 7.8);
+
+        // 직접 걸어다니며 탐험하기 모드 상태 및 플레이어 캐릭터 (기본값: 즉시 3D 탐험 시작!)
+        let walkMode = true;
+        let playerMesh = null;
+        const playerPos = new THREE.Vector3(-11.4, 0, 7.8);
+        let isSneaking = false;
+        let isHidingInCapsule = false;
+        let secretDoorOpen = false;
+        let secretDoorMesh = null;
+        let momMesh = null;
+        const momPos = new THREE.Vector3(6.5, 0, -2.5);
+        let momBubbleEl = null;
+        let playerHunger = 85;
+        let playerEnergy = 90;
+        let joyVec = { x: 0, y: 0 };
+
+        const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false };
+        const activeGuests = [];
+        const floatingPopups = [];
+        const waterfallDrops = [];
+        const zoneAnchors = [];
+        const fireEmbers = [];
+
+        function initThree() {
+            const canvas = document.getElementById('game-canvas');
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color('#6b5341');
+            scene.fog = new THREE.FogExp2('#6b5341', 0.0042);
+
+            camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 200);
+
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+            // 따뜻한 파스텔 실내 조명
+            const ambient = new THREE.AmbientLight(0xfff6e8, 0.88);
+            scene.add(ambient);
+
+            const dirLight = new THREE.DirectionalLight(0xfff5e0, 0.72);
+            dirLight.position.set(22, 46, 28);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            const d = 34;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            // 참숯 화로 & 맥반석 가마 따뜻한 불빛
+            const fireLight = new THREE.PointLight(0xff7b29, 1.35, 18);
+            fireLight.position.set(-0.5, 2.2, -9.2);
+            scene.add(fireLight);
+
+            buildSpadiumWorld();
+            buildSecretRoomAndMom();
+            createPlayerExplorer();
+            spawnInitialGuests();
+            // 사진 속 카운터 앞 '+100 Gold' 코인 즉시 생성
+            spawnWorldPopup('gold', '+100 Gold', -2.8, 2.2, -2.5, 100);
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // 카툰/일러스트 감성 진한 갈색 외곽선 박스 생성기
+        const outlineMat = new THREE.LineBasicMaterial({ color: 0x4a2c18, transparent: true, opacity: 0.62 });
+        function makeBox(w, h, d, color, x, y, z, outline = true) {
+            const geo = new THREE.BoxGeometry(w, h, d);
+            const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+            if (outline) {
+                mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), outlineMat));
+            }
+            return mesh;
+        }
+
+        function makeSignTex(text, bg = '#6e4226', fg = '#fff8eb') {
+            const c = document.createElement('canvas');
+            c.width = 512; c.height = 128;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, 512, 128);
+            ctx.strokeStyle = '#3d2314';
+            ctx.lineWidth = 10;
+            ctx.strokeRect(5, 5, 502, 118);
+            ctx.fillStyle = fg;
+            ctx.font = 'bold 54px "Jua", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 256, 66);
+            return new THREE.CanvasTexture(c);
+        }
+
+        // 화분 & 관엽식물 디테일 헬퍼
+        function makePlant(x, y, z, scale = 1.0) {
+            const pot = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.32 * scale, 0.24 * scale, 0.45 * scale, 12),
+                new THREE.MeshStandardMaterial({ color: 0xb5653b })
+            );
+            pot.position.set(x, y + 0.22 * scale, z);
+            pot.castShadow = true;
+            scene.add(pot);
+
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x588157 });
+            for (let i = 0; i < 4; i++) {
+                const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.28 * scale, 10, 8), leafMat);
+                const ang = (i / 4) * Math.PI * 2;
+                leaf.scale.set(1.2, 0.7, 0.7);
+                leaf.position.set(x + Math.cos(ang) * 0.18 * scale, y + 0.55 * scale, z + Math.sin(ang) * 0.18 * scale);
+                scene.add(leaf);
+            }
+        }
+
+        // --- 참조 이미지(스파디움24)와 1:1 동일한 내부 구조물 생성 ---
+        function buildSpadiumWorld() {
+            const overlay = document.getElementById('world-overlay');
+
+            // 1. 전체 건물 바닥 (따뜻한 허니 오크 마루 & 외곽 크림 테두리)
+            makeBox(44.5, 0.5, 33.5, 0x9c6644, 0, -0.35, 0, true);
+            makeBox(43.2, 0.15, 32.2, 0xdcb482, 0, -0.05, 0, false);
+
+            // 외벽 (좌측 북서벽 & 상단 북동벽 - 크림 베이지 톤)
+            makeBox(0.7, 5.2, 32.5, 0xf3e5ce, -21.5, 2.5, 0, true);
+            makeBox(43.5, 5.2, 0.7, 0xead8bc, 0, 2.5, -16.0, true);
+            // 우측 수면캡슐 뒤쪽 벽 & 하단 낮은 테두리 벽
+            makeBox(0.7, 5.2, 19.5, 0xf3e5ce, 21.5, 2.5, -6.5, true);
+            makeBox(26.5, 1.3, 0.55, 0xf3e5ce, 8.2, 0.65, 16.0, true);
+            makeBox(0.55, 1.3, 13.5, 0xf3e5ce, 21.5, 0.65, 9.5, true);
+
+            // 2. [좌측 구역] 북카페 & 만화 라운지 + L자형 복층 다락
+            // 좌측 벽 대형 창문 2개
+            [-9.5, -2.0].forEach(wz => {
+                makeBox(0.8, 2.8, 3.6, 0xfff8eb, -21.2, 2.8, wz, true);
+                makeBox(0.85, 2.4, 3.2, 0xdbeafe, -21.15, 2.8, wz, false);
+            });
+
+            // 원형 파스텔 러그 + 노랑 빈백 + 강아지 인형
+            const rug = new THREE.Mesh(
+                new THREE.CylinderGeometry(2.6, 2.6, 0.06, 24),
+                new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
+            );
+            rug.position.set(-15.5, 0.04, 3.8);
+            scene.add(rug);
+
+            // 빈백 의자들 (노랑, 연두, 하늘)
+            [
+                { x: -15.5, z: 4.2, c: 0xfacc15 },
+                { x: -13.4, z: 6.2, c: 0x86efac },
+                { x: -11.5, z: 5.5, c: 0x7dd3fc },
+                { x: -10.8, z: 2.8, c: 0xfde047 }
+            ].forEach(b => {
+                const bean = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.72, 16, 12),
+                    new THREE.MeshStandardMaterial({ color: b.c })
+                );
+                bean.scale.set(1.15, 0.65, 1.15);
+                bean.position.set(b.x, 0.35, b.z);
+                bean.castShadow = true;
+                scene.add(bean);
+            });
+
+            // 하얀 강아지 인형 (사진 속 북카페 디테일)
+            const dog = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+            dog.position.set(-16.8, 0.32, 1.8);
+            scene.add(dog);
+
+            // 원목 책장들 (1층 및 2층 다락)
+            const shelfPositions = [
+                { x: -20.5, y: 1.4, z: 4.8, w: 0.7, d: 3.4 },
+                { x: -18.5, y: 3.9, z: -15.1, w: 3.8, d: 0.7 },
+                { x: -12.5, y: 3.9, z: -15.1, w: 3.8, d: 0.7 },
+                { x: -9.6, y: 1.4, z: -11.5, w: 0.7, d: 4.2 }
+            ];
+            shelfPositions.forEach(s => {
+                makeBox(s.w, 2.5, s.d, 0x8c583a, s.x, s.y, s.z, true);
+                makeBox(s.w * 0.8, 2.1, s.d * 0.85, 0xd4a373, s.x, s.y, s.z, false);
+            });
+
+            // L자형 복층 다락 데크 & 나무 난간 & 계단
+            makeBox(11.4, 0.3, 5.8, 0xb07d56, -15.4, 2.45, -12.6, true);
+            makeBox(4.6, 0.3, 5.4, 0xb07d56, -18.8, 2.45, -7.2, true);
+            // 다락 난간
+            makeBox(6.8, 0.85, 0.2, 0x7f4f24, -14.2, 3.0, -9.8, true);
+            makeBox(0.2, 0.85, 5.2, 0x7f4f24, -16.6, 3.0, -7.2, true);
+            // 복층 올라가는 계단 6단
+            for (let s = 0; s < 6; s++) {
+                makeBox(1.8, 0.35, 0.85, 0x9c6644, -10.5, 0.2 + s * 0.4, -4.6 - s * 0.82, true);
+            }
+
+            // 3. [좌측 하단] SPADIUM 24 정문 입구 & 잔디 화단
+            makeBox(9.2, 0.2, 6.2, 0x84a98c, -16.5, 0.05, 12.6, false); // 입구 바깥 잔디
+            makeBox(3.6, 0.12, 5.8, 0xd6ccc2, -11.5, 0.06, 12.4, true); // 돌길 보도
+            // 정문 아치 게이트 & 간판
+            makeBox(0.45, 3.2, 0.45, 0x7f4f24, -13.2, 1.6, 9.6, true);
+            makeBox(0.45, 3.2, 0.45, 0x7f4f24, -9.6, 1.6, 9.6, true);
+            const entranceSign = makeBox(4.3, 0.85, 0.55, 0x6e4226, -11.4, 3.35, 9.6, true);
+            entranceSign.material = new THREE.MeshStandardMaterial({ map: makeSignTex('SPADIUM 24', '#6e4226', '#fff8eb') });
+            // 현관 갈색 매트 & 입간판
+            makeBox(2.4, 0.08, 1.3, 0x9c6644, -11.4, 0.08, 10.6, true);
+            makeBox(0.65, 1.0, 0.45, 0x5c3722, -13.9, 0.5, 10.6, true);
+
+            // 4. [중앙 좌측] 안내 카운터 데스크 & 칸막이 벽
+            makeBox(0.45, 3.4, 6.4, 0xf3e5ce, -7.8, 1.7, -3.2, true);
+            const deskWallSign = makeBox(0.5, 0.75, 4.4, 0x6e4226, -7.75, 2.75, -3.2, true);
+            deskWallSign.material = new THREE.MeshStandardMaterial({ map: makeSignTex('SPADIUM 24', '#7f4f24', '#fff8eb') });
+            // 카운터 데스크
+            makeBox(3.4, 1.15, 1.1, 0xfff8eb, -5.6, 0.58, -4.6, true);
+            makeBox(3.5, 0.16, 1.25, 0x8c583a, -5.6, 1.2, -4.6, true);
+
+            // 5. [상단 중앙] 찜질스파 & 사우나 구역 (4종 불가마·사우나 + 참숯 화로 + 폭포수 온냉탕)
+            makeBox(25.2, 0.16, 11.4, 0xe6ccb2, 2.2, 0.03, -10.2, false); // 스파 타일 바닥
+            makeBox(15.5, 2.4, 0.4, 0xe6d2b5, -0.5, 1.2, -4.6, true); // 스파 구역 분리 낮은 벽
+
+            // 황토 돔 불가마 (좌측)
+            const dome1 = new THREE.Mesh(
+                new THREE.SphereGeometry(2.3, 20, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+                new THREE.MeshStandardMaterial({ color: 0xd4a373 })
+            );
+            dome1.scale.set(1, 1.15, 1);
+            dome1.position.set(-5.8, 0.1, -11.5);
+            dome1.castShadow = true;
+            scene.add(dome1);
+            makeBox(1.1, 1.35, 1.2, 0x7f4f24, -4.8, 0.7, -9.6, true); // 불가마 입구
+
+            // 돌 돔 불가마 (중앙 좌측)
+            const dome2 = new THREE.Mesh(
+                new THREE.SphereGeometry(2.45, 16, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+                new THREE.MeshStandardMaterial({ color: 0xcbd5e1 })
+            );
+            dome2.scale.set(1, 1.18, 1);
+            dome2.position.set(-1.5, 0.1, -12.6);
+            dome2.castShadow = true;
+            scene.add(dome2);
+            makeBox(1.15, 1.4, 1.1, 0x475569, -1.5, 0.7, -10.3, true);
+
+            // 매립형 아치 맥반석 가마 (중앙)
+            const archDome = new THREE.Mesh(
+                new THREE.SphereGeometry(2.3, 18, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+                new THREE.MeshStandardMaterial({ color: 0xd97706 })
+            );
+            archDome.position.set(2.8, 0.1, -13.6);
+            scene.add(archDome);
+
+            // 편백나무 사우나 (중앙 우측)
+            makeBox(4.4, 3.2, 3.8, 0x9c6644, 7.2, 1.6, -13.2, true);
+            makeBox(4.6, 0.35, 4.0, 0x5c3722, 7.2, 3.3, -13.2, true);
+
+            // 중앙 사각형 참숯 화로 & 붉은 불꽃
+            makeBox(2.8, 0.65, 2.8, 0x64748b, -0.5, 0.35, -7.8, true);
+            makeBox(2.1, 0.55, 2.1, 0x1e293b, -0.5, 0.45, -7.8, false);
+            for (let f = 0; f < 6; f++) {
+                const ember = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.24, 0.65, 8),
+                    new THREE.MeshStandardMaterial({ color: f % 2 === 0 ? 0xf97316 : 0xfacc15, emissive: 0xea580c, emissiveIntensity: 0.7 })
+                );
+                ember.position.set(-0.9 + (f % 3) * 0.4, 0.85, -8.1 + Math.floor(f / 3) * 0.5);
+                scene.add(ember);
+                fireEmbers.push(ember);
+            }
+
+            // 4개의 온탕/냉탕 + 폭포수 물줄기
+            const pools = [
+                { x: -5.4, z: -6.5, w: 3.4, d: 2.6, c: 0x7dd3fc },
+                { x: 3.8, z: -6.2, w: 3.8, d: 2.8, c: 0x7dd3fc },
+                { x: 10.6, z: -11.6, w: 3.6, d: 3.0, c: 0x93c5fd },
+                { x: 12.6, z: -7.8, w: 3.4, d: 3.2, c: 0x67e8f9 }
+            ];
+            pools.forEach(p => {
+                makeBox(p.w + 0.45, 0.55, p.d + 0.45, 0xe2e8f0, p.x, 0.28, p.z, true);
+                makeBox(p.w, 0.48, p.d, p.c, p.x, 0.32, p.z, false);
+            });
+            // 우측 상단 폭포수 물방울 애니메이션
+            for (let w = 0; w < 10; w++) {
+                const drop = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.22, 0.35, 0.22),
+                    new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 })
+                );
+                drop.position.set(13.8 + (w % 2) * 0.35, 0.6 + (w * 0.13), -8.8);
+                scene.add(drop);
+                waterfallDrops.push(drop);
+            }
+
+            // 6. [중앙 하단] 스낵 코너 / 푸드코트 (ㄱ자 조리대, 식혜 디스펜서, 식탁 세트)
+            makeBox(5.6, 1.05, 1.1, 0xfff8eb, 5.2, 0.55, -0.8, true);
+            makeBox(1.1, 1.05, 4.4, 0xfff8eb, 7.6, 0.55, 1.4, true);
+            // 살얼음 식혜 & 수정과 디스펜서
+            makeBox(0.55, 0.9, 0.55, 0xfef08a, 3.2, 1.45, -0.8, true);
+            makeBox(0.55, 0.9, 0.55, 0xfdba74, 3.9, 1.45, -0.8, true);
+            // 벽면 메뉴판
+            makeBox(3.4, 1.1, 0.18, 0x292524, 5.4, 2.5, -3.9, true);
+
+            // 원목 식탁 & 의자 4세트
+            [
+                { x: -1.4, z: 2.0 },
+                { x: 1.4, z: 3.4 },
+                { x: 3.8, z: 5.2 },
+                { x: 0.6, z: 6.2 }
+            ].forEach(t => {
+                makeBox(1.45, 0.14, 1.45, 0xb07d56, t.x, 0.78, t.z, true);
+                makeBox(0.25, 0.75, 0.25, 0x7f4f24, t.x, 0.38, t.z, false);
+                makeBox(0.55, 0.45, 0.55, 0xd4a373, t.x - 0.95, 0.24, t.z, true);
+                makeBox(0.55, 0.45, 0.55, 0xd4a373, t.x + 0.95, 0.24, t.z, true);
+            });
+
+            // 7. [하단 중앙] 초록 잔디 안마의자 & 해먹 힐링존
+            makeBox(18.2, 0.16, 7.2, 0x84a98c, 2.2, 0.04, 12.2, false);
+            makeBox(18.2, 0.95, 0.25, 0x8c583a, 2.2, 0.5, 8.6, true); // 나무 울타리
+
+            // 갈색 전신 안마의자 4대
+            for (let m = 0; m < 4; m++) {
+                const mx = -5.4 + m * 1.45;
+                const mz = 10.6 + (m % 2) * 0.45;
+                makeBox(0.95, 1.15, 1.25, 0x7f4f24, mx, 0.62, mz, true);
+                makeBox(0.75, 0.65, 0.85, 0xb07d56, mx, 0.55, mz + 0.18, false);
+            }
+
+            // 원목 해먹 3개
+            [
+                { x: 6.2, z: 13.4 },
+                { x: 8.8, z: 11.4 },
+                { x: 10.6, z: 13.6 }
+            ].forEach(hm => {
+                makeBox(2.4, 0.12, 0.2, 0x7f4f24, hm.x, 0.25, hm.z, true);
+                makeBox(0.18, 0.85, 0.18, 0x7f4f24, hm.x - 1.05, 0.55, hm.z, true);
+                makeBox(0.18, 0.85, 0.18, 0x7f4f24, hm.x + 1.05, 0.55, hm.z, true);
+                makeBox(1.85, 0.16, 0.95, 0xfef3c7, hm.x, 0.58, hm.z, true);
+            });
+
+            // 8. [우측 중앙] 액티브 존 (런닝머신, 탁구대, 포켓볼 당구대, 큐대 거치대)
+            makeBox(0.35, 3.2, 9.5, 0xe2e8f0, 11.4, 1.6, 1.5, true); // 유리 파티션 프레임
+            // 런닝머신
+            makeBox(1.1, 0.35, 2.1, 0x334155, 12.6, 0.2, -1.8, true);
+            makeBox(1.1, 1.35, 0.25, 0x475569, 12.6, 0.8, -2.7, true);
+            // 파란색 탁구대
+            makeBox(2.8, 0.16, 1.7, 0x2563eb, 15.8, 0.88, -0.6, true);
+            makeBox(0.1, 0.28, 1.75, 0xffffff, 15.8, 1.05, -0.6, false);
+            // 초록색 포켓볼 당구대
+            makeBox(3.4, 0.72, 2.0, 0x7f4f24, 16.5, 0.42, 4.8, true);
+            makeBox(3.1, 0.15, 1.7, 0x15803d, 16.5, 0.82, 4.8, false);
+            // 벽면 큐대 거치대
+            makeBox(2.2, 1.6, 0.25, 0x8c583a, 15.8, 1.4, -3.6, true);
+
+            // 9. [우측 상단] 2층 수면캡슐 6개 (3열 x 2단)
+            for (let col = 0; col < 3; col++) {
+                const cz = -12.6 + col * 2.55;
+                for (let row = 0; row < 2; row++) {
+                    const cy = 1.0 + row * 1.95;
+                    makeBox(2.4, 1.85, 2.35, 0xf8fafc, 20.0, cy, cz, true);
+                    makeBox(0.25, 1.45, 1.95, 0x334155, 18.85, cy, cz, false);
+                    makeBox(2.1, 0.25, 1.9, 0xfef3c7, 20.0, cy - 0.65, cz, false);
+                }
+            }
+
+            // 곳곳의 싱그러운 화분 배치
+            makePlant(-8.6, 0, 8.4, 1.1);
+            makePlant(10.8, 0, 14.5, 1.1);
+            makePlant(13.6, 0, 13.8, 1.0);
+            makePlant(11.8, 0, 6.8, 1.0);
+
+            // 10. 사진 속 구역 텍스트 라벨 앵커 등록
+            facilities.forEach(f => {
+                if (!f.zoneLabel) return;
+                const el = document.createElement('div');
+                el.className = 'world-bubble font-jua text-xs sm:text-sm md:text-base text-white logo-sub tracking-tight';
+                el.textContent = f.zoneLabel;
+                overlay.appendChild(el);
+                zoneAnchors.push({ pos: new THREE.Vector3(f.pos.x, f.pos.y + 1.8, f.pos.z), el });
+            });
+        }
+
+        // --- 북카페 책장 뒤 '비밀의 방' (침대 + 간식 테이블 + 만화 아지트) & 추격자 '엄마' 생성 ---
+        function buildSecretRoomAndMom() {
+            const overlay = document.getElementById('world-overlay');
+
+            // 북카페 안쪽 벽(-21.5) 너머에 비밀의 방 아지트 증축 (x: -28.5 ~ -21.5, z: 1.5 ~ 8.5)
+            makeBox(7.2, 0.4, 7.2, 0x9c6644, -25.1, -0.3, 5.0, true);
+            makeBox(6.8, 0.14, 6.8, 0xfef3c7, -25.1, -0.04, 5.0, false);
+            makeBox(0.5, 4.6, 7.2, 0xf3e5ce, -28.6, 2.3, 5.0, true);
+            makeBox(7.2, 4.6, 0.5, 0xead8bc, -25.1, 2.3, 1.5, true);
+            makeBox(7.2, 4.6, 0.5, 0xead8bc, -25.1, 2.3, 8.5, true);
+
+            // 비밀의 방 통로 문 & 움직이는 비밀 책장 문
+            secretDoorMesh = makeBox(0.75, 2.6, 2.2, 0x8c583a, -21.3, 1.3, 5.0, true);
+
+            // 비밀의 방 내부 1: 푹신한 비밀 침대 (잠자기 -> 기력 100% 회복)
+            makeBox(2.5, 0.55, 1.6, 0x7f4f24, -26.8, 0.3, 3.0, true);
+            makeBox(2.3, 0.25, 1.4, 0xbae6fd, -26.8, 0.65, 3.0, true);
+            makeBox(0.55, 0.22, 0.85, 0xffffff, -27.5, 0.82, 3.0, true);
+
+            // 비밀의 방 내부 2: 비밀 간식 창고 테이블 (구운계란 + 식혜 + 라면 -> 배고픔 100% 회복)
+            makeBox(1.8, 0.72, 1.4, 0xb07d56, -26.8, 0.38, 6.8, true);
+            makeBox(0.5, 0.35, 0.5, 0xfacc15, -27.1, 0.9, 6.6, true);
+            makeBox(0.45, 0.45, 0.45, 0xf97316, -26.5, 0.95, 7.0, true);
+
+            // 비밀의 방 라벨
+            const secretEl = document.createElement('div');
+            secretEl.className = 'world-bubble font-jua text-xs sm:text-sm text-amber-200 logo-sub';
+            secretEl.textContent = '✨ 비밀의 방 아지트';
+            overlay.appendChild(secretEl);
+            zoneAnchors.push({ pos: new THREE.Vector3(-25.1, 2.8, 5.0), el: secretEl });
+
+            // 추격자 '엄마' 캐릭터 (분홍 파마머리 + 앞치마 찜질복 + 빨간 느낌표 말풍선)
+            momMesh = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.3, 0.36, 0.82, 14),
+                new THREE.MeshStandardMaterial({ color: 0xe11d48 })
+            );
+            body.position.y = 0.58;
+            body.castShadow = true;
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.32, 16, 16),
+                new THREE.MeshStandardMaterial({ color: 0xffd6ba })
+            );
+            head.position.y = 1.2;
+            head.castShadow = true;
+
+            const permHair = new THREE.Mesh(
+                new THREE.SphereGeometry(0.37, 14, 14),
+                new THREE.MeshStandardMaterial({ color: 0x4a2511 })
+            );
+            permHair.position.set(0, 1.32, -0.04);
+
+            momMesh.add(body, head, permHair);
+            momMesh.position.copy(momPos);
+            scene.add(momMesh);
+
+            momBubbleEl = document.createElement('div');
+            momBubbleEl.className = 'world-bubble';
+            momBubbleEl.innerHTML = `<div class="speech-bubble !bg-rose-600 !text-white !border-rose-950">👩 엄마: 어디 숨었니?!</div>`;
+            overlay.appendChild(momBubbleEl);
+        }
+
+        // --- 경험치 및 레벨업 처리 ---
+        function addXP(amount) {
+            game.xp += amount;
+            while (game.xp >= game.xpMax) {
+                game.xp -= game.xpMax;
+                game.level++;
+                game.xpMax = Math.floor(game.xpMax * 1.25);
+                game.gems += 10;
+                showToast(`🎉 레벨 업! Lv.${game.level} 달성! (보석 +10)`, 'text-sky-300');
+            }
+        }
+
+        // --- 3D 월드 위 '+100 Gold' 및 '❤️' 팝업 생성 및 수거 ---
+        function spawnWorldPopup(type, label, x, y, z, value) {
+            const overlay = document.getElementById('world-overlay');
+            const el = document.createElement('div');
+            el.className = 'world-bubble gold-popup flex items-center gap-1 bg-[#fffdf7] border-2 border-[#784828] rounded-full px-2.5 py-0.5 shadow-md';
+
+            if (type === 'gold') {
+                el.innerHTML = `<span class="w-4 h-4 rounded-full bg-amber-400 border border-amber-800 inline-flex items-center justify-center text-[10px] font-black text-amber-950">$</span><span class="font-jua text-xs sm:text-sm text-[#4f2f18]">${label}</span>`;
+            } else {
+                el.innerHTML = `<span class="text-xs">❤️</span><span class="font-jua text-xs sm:text-sm text-rose-600">${label}</span>`;
+            }
+
+            const popupObj = {
+                type,
+                value,
+                pos: new THREE.Vector3(x, y, z),
+                el,
+                life: 14.0
+            };
+
+            el.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                TycoonAudio.init();
+                collectSinglePopup(popupObj);
+            });
+
+            overlay.appendChild(el);
+            floatingPopups.push(popupObj);
+        }
+
+        function collectSinglePopup(popupObj) {
+            const idx = floatingPopups.indexOf(popupObj);
+            if (idx === -1) return;
+            floatingPopups.splice(idx, 1);
+            if (popupObj.el && popupObj.el.parentNode) {
+                popupObj.el.parentNode.removeChild(popupObj.el);
+            }
+
+            const mult = game.feverActive ? 2 : 1;
+            if (popupObj.type === 'gold') {
+                const earned = popupObj.value * mult;
+                game.gold += earned;
+                game.fever = Math.min(100, game.fever + 6);
+                addXP(5);
+                TycoonAudio.coin();
+            } else {
+                const earned = popupObj.value * mult;
+                game.hearts += earned;
+                game.fever = Math.min(100, game.fever + 8);
+                addXP(4);
+                TycoonAudio.coin();
+            }
+            updateHUD();
+        }
+
+        function collectAllPopups() {
+            if (floatingPopups.length === 0) {
+                showToast('현재 수거할 코인이나 하트가 없습니다.', 'text-amber-200');
+                return;
+            }
+            const count = floatingPopups.length;
+            while (floatingPopups.length > 0) {
+                collectSinglePopup(floatingPopups[0]);
+            }
+            showToast(`✨ 바닥의 보상 ${count}개를 모두 수거했습니다!`, 'text-amber-300');
+        }
+
+        // --- 찜질방 내부 손님 캐릭터 생성 및 배치 ---
+        function createGuestMesh(robeColor, hasYangMeori = true) {
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.29, 0.68, 12),
+                new THREE.MeshStandardMaterial({ color: robeColor })
+            );
+            body.position.y = 0.5;
+            body.castShadow = true;
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.27, 14, 14),
+                new THREE.MeshStandardMaterial({ color: 0xffd6ba })
+            );
+            head.position.y = 1.04;
+            head.castShadow = true;
+
+            group.add(body, head);
+
+            if (hasYangMeori) {
+                const towel = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.6, 0.18, 0.45),
+                    new THREE.MeshStandardMaterial({ color: 0xffffff })
+                );
+                towel.position.set(0, 1.22, 0);
+                const bunL = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+                bunL.position.set(-0.32, 1.15, 0);
+                const bunR = bunL.clone();
+                bunR.position.set(0.32, 1.15, 0);
+                group.add(towel, bunL, bunR);
+            }
+            return group;
+        }
+
+        function spawnInitialGuests() {
+            const overlay = document.getElementById('world-overlay');
+            const waypoints = [
+                { x: -11.5, z: 7.5, bubble: '와~ 스파디움24다!' },
+                { x: -4.2, z: -1.8, isCoin: true },
+                { x: -14.8, z: 3.2, bubble: '📖' },
+                { x: -1.5, z: 2.2, bubble: '냠냠' },
+                { x: 6.5, z: 1.5, bubble: '식혜 시원해~' },
+                { x: 1.5, z: -7.5, bubble: '♨️' },
+                { x: 9.0, z: 12.2, bubble: '만화책 꿀잼!' },
+                { x: 15.2, z: 4.5, bubble: '나이스 샷!' },
+                { x: 18.8, z: -8.5, bubble: '💤' }
+            ];
+
+            // 사진 속 주요 위치에 고정 배치되는 힐링 손님들
+            const stationaryConfigs = [
+                { x: -15.5, y: 0.25, z: 4.2, color: 0xe9c46a, bubble: '😀', alwaysShow: true },
+                { x: -18.5, y: 2.75, z: -11.5, color: 0xf4a261, bubble: '📖', alwaysShow: false },
+                { x: -12.5, y: 2.75, z: -12.0, color: 0x8ab17d, bubble: '📖', alwaysShow: false },
+                { x: -0.8, y: 0.15, z: 2.4, color: 0xe9c46a, bubble: '냠냠', alwaysShow: true },
+                { x: 9.2, y: 0.35, z: 11.2, color: 0xf4a261, bubble: '만화책 꿀잼!', alwaysShow: true },
+                { x: -2.0, y: 0.25, z: 10.9, color: 0xd4a373, bubble: '♨️', alwaysShow: false },
+                { x: 3.8, y: 0.1, z: -5.6, color: 0xf4a261, bubble: '♨️', alwaysShow: false },
+                { x: 10.6, y: 0.1, z: -11.6, color: 0xe9c46a, bubble: '♨️', alwaysShow: false },
+                { x: 14.8, y: 0.0, z: -0.6, color: 0xf4a261, bubble: '🏓', alwaysShow: false },
+                { x: 16.5, y: 0.0, z: 5.8, color: 0xe9c46a, bubble: '🎱', alwaysShow: false },
+                { x: 20.4, y: 0.25, z: -9.4, color: 0xf4a261, bubble: '💤', alwaysShow: false }
+            ];
+
+            stationaryConfigs.forEach((cfg, i) => {
+                const mesh = createGuestMesh(cfg.color, true);
+                mesh.position.set(cfg.x, cfg.y, cfg.z);
+                scene.add(mesh);
+
+                const bubbleEl = document.createElement('div');
+                bubbleEl.className = 'world-bubble';
+                bubbleEl.innerHTML = `<div class="speech-bubble">${cfg.bubble}</div>`;
+                bubbleEl.style.display = cfg.alwaysShow ? 'block' : 'none';
+                overlay.appendChild(bubbleEl);
+
+                activeGuests.push({
+                    mesh,
+                    stationary: true,
+                    baseY: cfg.y,
+                    phase: i * 1.1,
+                    bubbleEl,
+                    bubbleTimer: cfg.alwaysShow ? 9999 : 0
+                });
+            });
+
+            // 찜질방 내부를 자유롭게 돌아다니는 손님 14명
+            const robeColors = [0xe9c46a, 0xf4a261, 0xe76f51, 0x8ab17d, 0x90be6d];
+            for (let i = 0; i < 14; i++) {
+                const startWp = waypoints[i % waypoints.length];
+                const nextWp = waypoints[(i + 2) % waypoints.length];
+                const mesh = createGuestMesh(robeColors[i % robeColors.length], i % 3 !== 0);
+                mesh.position.set(startWp.x + (Math.random() - 0.5) * 1.5, 0, startWp.z + (Math.random() - 0.5) * 1.5);
+                scene.add(mesh);
+
+                const bubbleEl = document.createElement('div');
+                bubbleEl.className = 'world-bubble';
+                bubbleEl.style.display = 'none';
+                overlay.appendChild(bubbleEl);
+
+                activeGuests.push({
+                    mesh,
+                    stationary: false,
+                    waypoints,
+                    targetX: nextWp.x,
+                    targetZ: nextWp.z,
+                    phase: i * 0.7,
+                    bubbleEl,
+                    bubbleTimer: 0
+                });
+            }
+        }
+
+        // --- 직접 걸어다니며 탐험하기용 플레이어 캐릭터 생성 ---
+        function createPlayerExplorer() {
+            playerMesh = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.26, 0.31, 0.72, 14),
+                new THREE.MeshStandardMaterial({ color: 0x3b82f6 }) // 파란 찜질복
+            );
+            body.position.y = 0.54;
+            body.castShadow = true;
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.3, 16, 16),
+                new THREE.MeshStandardMaterial({ color: 0xffd6ba })
+            );
+            head.position.y = 1.12;
+            head.castShadow = true;
+
+            // 귀여운 양머리 수건!
+            const towel = new THREE.Mesh(
+                new THREE.BoxGeometry(0.68, 0.22, 0.52),
+                new THREE.MeshStandardMaterial({ color: 0xffffff })
+            );
+            towel.position.set(0, 1.32, 0);
+            const bunL = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+            bunL.position.set(-0.36, 1.24, 0);
+            const bunR = bunL.clone();
+            bunR.position.set(0.36, 1.24, 0);
+
+            playerMesh.add(body, head, towel, bunL, bunR);
+            playerMesh.position.copy(playerPos);
+            playerMesh.visible = true;
+            scene.add(playerMesh);
+        }
+
+        function setSneak(active) {
+            isSneaking = active;
+            const btn = document.getElementById('btn-sneak');
+            if (btn) btn.classList.toggle('!bg-amber-500', active);
+        }
+
+        function rotateCameraStep(delta) {
+            camAngle += delta;
+        }
+
+        // 상황별 상호작용: 비밀의 방 책장 열기 / 비밀 침대 자기 / 비밀 간식 먹기 / 수면캡슐 숨기
+        function triggerContextAction() {
+            TycoonAudio.init();
+            if (!walkMode) {
+                collectAllPopups();
+                return;
+            }
+
+            // 1. 북카페 책장(-20.5, 5.0) 근처면 비밀의 방 열기/닫기
+            if (Math.hypot(playerPos.x - (-20.2), playerPos.z - 5.0) < 3.2) {
+                secretDoorOpen = !secretDoorOpen;
+                TycoonAudio.upgrade();
+                showToast(secretDoorOpen ? '🚪 끼이익— 책장이 열리며 비밀의 방이 나타났습니다!' : '🚪 비밀의 방 책장을 닫았습니다.', 'text-amber-300');
+                return;
+            }
+
+            // 2. 비밀의 방 침대(-26.8, 3.0) 근처면 잠자기 (기력 회복)
+            if (Math.hypot(playerPos.x - (-26.8), playerPos.z - 3.0) < 2.6) {
+                playerEnergy = 100;
+                game.hearts += 20;
+                TycoonAudio.upgrade();
+                showToast('💤 비밀 침대에서 꿀잠을 자서 기력이 100% 회복되었습니다!', 'text-emerald-300');
+                updateHUD();
+                return;
+            }
+
+            // 3. 비밀의 방 간식 테이블(-26.8, 6.8)이나 푸드코트 근처면 간식 먹기
+            if (Math.hypot(playerPos.x - (-26.8), playerPos.z - 6.8) < 2.6 || Math.hypot(playerPos.x - 4.5, playerPos.z - 1.5) < 3.5) {
+                playerHunger = 100;
+                game.gold += 50;
+                TycoonAudio.coin();
+                showToast('🥚🥤 구운계란과 살얼음 식혜를 먹어 배고픔 100% 충전!', 'text-yellow-300');
+                updateHUD();
+                return;
+            }
+
+            // 4. 우측 수면캡슐(x > 17.5, z < -6.0) 근처면 캡슐 안에 숨기
+            if (playerPos.x > 17.0 && playerPos.z < -6.0) {
+                isHidingInCapsule = !isHidingInCapsule;
+                playerMesh.visible = !isHidingInCapsule;
+                TycoonAudio.click();
+                showToast(isHidingInCapsule ? '🛌 수면캡슐 안에 쏙 숨었습니다! 엄마가 찾지 못합니다.' : '🚶 수면캡슐에서 나왔습니다.', 'text-sky-300');
+                return;
+            }
+
+            // 그 외 위치에서는 주변 코인 일괄 수거
+            collectAllPopups();
+        }
+
+        function toggleWalkMode() {
+            TycoonAudio.init();
+            TycoonAudio.click();
+            walkMode = !walkMode;
+            const btn = document.getElementById('walk-mode-btn');
+            const mob = document.getElementById('mobile-controls');
+            const adv = document.getElementById('adventure-hud');
+            if (walkMode) {
+                playerMesh.visible = !isHidingInCapsule;
+                btn.classList.add('selected');
+                if (mob) mob.classList.remove('hidden');
+                if (adv) adv.classList.remove('hidden');
+                showToast('🚶 3D 직접 탐험 모드! 엄마를 피해 북카페 안쪽 비밀의 방을 찾아보세요!', 'text-sky-300');
+            } else {
+                playerMesh.visible = false;
+                btn.classList.remove('selected');
+                if (mob) mob.classList.add('hidden');
+                if (adv) adv.classList.add('hidden');
+                resetCameraView();
+                showToast('🏛️ 스파디움24 타이쿤 전체 뷰로 복귀했습니다.');
+            }
+        }
+
+        // --- 피버 타임 발동 ---
+        function triggerFeverMode() {
+            TycoonAudio.init();
+            if (game.feverActive) {
+                showToast('⚡ 이미 피버 타임이 진행 중입니다!', 'text-yellow-300');
+                return;
+            }
+            if (game.fever < 50) {
+                showToast('⚡ 에너지 게이지가 50% 이상일 때 피버 타임을 발동할 수 있습니다!', 'text-amber-200');
+                return;
+            }
+            game.feverActive = true;
+            game.feverTimer = 15 + researchList[3].level * 3;
+            game.fever = 0;
+            TycoonAudio.fever();
+            document.getElementById('fever-btn').classList.add('fever-active');
+            showToast('⚡🔥 피버 타임 발동! 모든 손님 이동속도 & 수익 2배!', 'text-yellow-300');
+            updateHUD();
+        }
+
+        // --- 토스트 메시지 ---
+        function showToast(msg, colorClass = 'text-amber-200') {
+            const area = document.getElementById('toast-area');
+            const div = document.createElement('div');
+            div.className = `bg-[#3d2314]/92 border-2 border-[#b58463] px-4 py-1 rounded-full font-jua text-xs sm:text-sm shadow-lg ${colorClass}`;
+            div.textContent = msg;
+            area.appendChild(div);
+            setTimeout(() => { if (div.parentNode) div.parentNode.removeChild(div); }, 1800);
+        }
+
+        // --- 상단 미션 빠른 진행 버튼 ('북카페 만화책 확충하기 (2/5)') ---
+        function quickCompleteMissionStep() {
+            TycoonAudio.init();
+            const m = missions[0];
+            if (m.current < m.target) {
+                const stepCost = 200;
+                if (game.gold < stepCost) {
+                    showToast(`골드가 부족합니다! (필요: ${stepCost} Gold)`, 'text-red-300');
+                    return;
+                }
+                game.gold -= stepCost;
+                m.current++;
+                facilities[0].level++;
+                addXP(20);
+                TycoonAudio.upgrade();
+                showToast(`📕 북카페 만화책 확충 완료! (${m.current}/${m.target})`, 'text-amber-300');
+                if (m.current >= m.target) {
+                    document.getElementById('active-mission-action').textContent = '보상받기!';
+                }
+            } else if (!m.claimed) {
+                m.claimed = true;
+                game.gold += m.rewardGold;
+                game.gems += m.rewardGems;
+                TycoonAudio.upgrade();
+                showToast(`🎊 미션 달성 보상! +${m.rewardGold} Gold & 💎 +${m.rewardGems}`, 'text-emerald-300');
+                document.getElementById('active-mission-title').textContent = missions[1].title;
+                document.getElementById('active-mission-progress').textContent = `(${missions[1].current}/${missions[1].target})`;
+                document.getElementById('active-mission-action').classList.add('hidden');
+            }
+            updateHUD();
+        }
+
+        // --- 모달 열기 / 닫기 ---
+        function openModal(type) {
+            TycoonAudio.init();
+            TycoonAudio.click();
+            game.activeModal = type;
+            const backdrop = document.getElementById('modal-backdrop');
+            const titleEl = document.getElementById('modal-title');
+            const iconEl = document.getElementById('modal-icon');
+            const bodyEl = document.getElementById('modal-body');
+
+            backdrop.classList.remove('hidden');
+            bodyEl.innerHTML = '';
+
+            if (type === 'build') {
+                iconEl.textContent = '🛠️';
+                titleEl.textContent = '시설 건설 및 업그레이드';
+                facilities.forEach((f, idx) => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3 flex items-center justify-between gap-3 shadow-xs';
+                    card.innerHTML = `
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-12 h-12 rounded-xl bg-[#f3e2c7] border-2 border-[#8c583a] flex items-center justify-center text-2xl shrink-0">${f.icon}</div>
+                            <div>
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-jua text-base text-[#3d2314]">${f.name}</span>
+                                    <span class="bg-amber-200 text-amber-900 font-jua text-xs px-2 py-0.5 rounded-full border border-amber-500">Lv.${f.level}</span>
+                                </div>
+                                <p class="text-[11px] text-[#6e472b] mt-0.5 leading-snug">${f.desc}</p>
+                                <div class="text-[11px] font-bold text-emerald-700 mt-0.5">기본 정산 수익: +${f.income * f.level} Gold</div>
+                            </div>
+                        </div>
+                        <button onclick="upgradeFacility(${idx})" class="bg-gradient-to-b from-amber-300 to-amber-500 hover:brightness-105 text-[#3d2314] font-jua text-xs sm:text-sm px-3 py-2 rounded-xl border-2 border-[#5c3722] shrink-0 cursor-pointer">
+                            업그레이드<br>💰 ${f.cost}
+                        </button>
+                    `;
+                    bodyEl.appendChild(card);
+                });
+            } else if (type === 'staff') {
+                iconEl.textContent = '🧑‍💼';
+                titleEl.textContent = '스파디움24 직원 고용 & 교육';
+                staffList.forEach((st, idx) => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3 flex items-center justify-between gap-3';
+                    card.innerHTML = `
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-12 h-12 rounded-xl bg-[#e6f4ea] border-2 border-[#52796f] flex items-center justify-center text-2xl shrink-0">${st.icon}</div>
+                            <div>
+                                <div class="font-jua text-base text-[#3d2314]">${st.name} <span class="text-xs text-teal-700">(Lv.${st.level})</span></div>
+                                <p class="text-xs text-[#6e472b]">${st.role}</p>
+                            </div>
+                        </div>
+                        <button onclick="upgradeStaff(${idx})" class="bg-gradient-to-b from-emerald-400 to-teal-600 text-white font-jua text-xs sm:text-sm px-3 py-2 rounded-xl border-2 border-[#1b4332] shrink-0 cursor-pointer">
+                            교육하기<br>💰 ${st.cost}
+                        </button>
+                    `;
+                    bodyEl.appendChild(card);
+                });
+            } else if (type === 'missions') {
+                iconEl.textContent = '📋';
+                titleEl.textContent = '일일 & 메인 타이쿤 미션';
+                missions.forEach((m, idx) => {
+                    const done = m.current >= m.target;
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3 flex items-center justify-between gap-3';
+                    card.innerHTML = `
+                        <div>
+                            <div class="font-jua text-base text-[#3d2314]">${m.title}</div>
+                            <div class="text-xs font-bold text-[#784828] mt-0.5">진행도: ${Math.min(m.current, m.target)} / ${m.target} · 보상: 💰${m.rewardGold} + 💎${m.rewardGems}</div>
+                        </div>
+                        <button onclick="claimMission(${idx})" ${(!done || m.claimed) ? 'disabled' : ''} class="${m.claimed ? 'bg-stone-300 text-stone-600' : (done ? 'bg-amber-400 text-[#3d2314] cursor-pointer' : 'bg-stone-200 text-stone-500')} font-jua text-xs sm:text-sm px-3.5 py-2 rounded-xl border-2 border-[#5c3722]">
+                            ${m.claimed ? '수령완료' : (done ? '보상받기' : '진행중')}
+                        </button>
+                    `;
+                    bodyEl.appendChild(card);
+                });
+            } else if (type === 'research') {
+                iconEl.textContent = '🧪';
+                titleEl.textContent = '찜질방 경영 연구소';
+                researchList.forEach((r, idx) => {
+                    const maxed = r.level >= r.max;
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3 flex items-center justify-between gap-3';
+                    card.innerHTML = `
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-11 h-11 rounded-xl bg-sky-100 border-2 border-sky-700 flex items-center justify-center text-2xl shrink-0">${r.icon}</div>
+                            <div>
+                                <div class="font-jua text-base text-[#3d2314]">${r.name} <span class="text-xs text-sky-700">(${r.level}/${r.max})</span></div>
+                                <p class="text-[11px] text-[#6e472b]">${r.desc}</p>
+                            </div>
+                        </div>
+                        <button onclick="upgradeResearch(${idx})" ${maxed ? 'disabled' : ''} class="${maxed ? 'bg-stone-300 text-stone-600' : 'bg-sky-400 text-white cursor-pointer'} font-jua text-xs sm:text-sm px-3 py-2 rounded-xl border-2 border-sky-900 shrink-0">
+                            ${maxed ? '연구완료' : `연구하기<br>💰 ${r.cost}`}
+                        </button>
+                    `;
+                    bodyEl.appendChild(card);
+                });
+            } else if (type === 'book') {
+                iconEl.textContent = '📔';
+                titleEl.textContent = '스파디움24 손님 도감';
+                encyclopedia.forEach(item => {
+                    const card = document.createElement('div');
+                    card.className = 'bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3 flex items-center gap-3';
+                    card.innerHTML = `
+                        <div class="w-12 h-12 rounded-2xl ${item.unlocked ? 'bg-amber-100' : 'bg-stone-300'} border-2 border-[#784828] flex items-center justify-center text-2xl shrink-0">
+                            ${item.unlocked ? item.icon : '❓'}
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-jua text-base">${item.unlocked ? item.name : '미발견 단골 손님'}</span>
+                                <span class="text-[10px] font-bold bg-[#e8d2b0] px-2 py-0.5 rounded-full">${item.tag}</span>
+                            </div>
+                            <p class="text-xs text-[#6e472b] mt-0.5">${item.unlocked ? item.desc : '찜질방 시설을 더 업그레이드하면 방문합니다!'}</p>
+                        </div>
+                    `;
+                    bodyEl.appendChild(card);
+                });
+            } else if (type === 'shop') {
+                iconEl.textContent = '🏪';
+                titleEl.textContent = '스파디움24 상점';
+                bodyEl.innerHTML = `
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <div>
+                            <div class="font-jua text-base">💰 황금 찜질 지원금 (+1,500 Gold)</div>
+                            <div class="text-xs text-[#6e472b]">보석 20개로 즉시 운영 자금을 확보합니다.</div>
+                        </div>
+                        <button onclick="buyShopPack('gold')" class="bg-sky-400 text-white font-jua text-sm px-3.5 py-2 rounded-xl border-2 border-sky-900 cursor-pointer">💎 20</button>
+                    </div>
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <div>
+                            <div class="font-jua text-base">⚡ 풀충전 에너지 피버 물약</div>
+                            <div class="text-xs text-[#6e472b]">번개 피버 게이지를 즉시 100% 충전합니다.</div>
+                        </div>
+                        <button onclick="buyShopPack('fever')" class="bg-amber-400 text-[#3d2314] font-jua text-sm px-3.5 py-2 rounded-xl border-2 border-[#5c3722] cursor-pointer">💰 300</button>
+                    </div>
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <div>
+                            <div class="font-jua text-base">📣 동네 전단지 홍보 대작전</div>
+                            <div class="text-xs text-[#6e472b]">즉시 손님 +12명 유치 및 하트 +50 획득!</div>
+                        </div>
+                        <button onclick="buyShopPack('promo')" class="bg-emerald-400 text-white font-jua text-sm px-3.5 py-2 rounded-xl border-2 border-emerald-900 cursor-pointer">💰 450</button>
+                    </div>
+                `;
+            } else if (type === 'event') {
+                iconEl.textContent = '🎁';
+                titleEl.textContent = '오늘의 핫타임 출석 이벤트';
+                bodyEl.innerHTML = `
+                    <div class="bg-amber-100 border-2 border-amber-600 rounded-2xl p-4 text-center flex flex-col items-center gap-2.5">
+                        <div class="text-4xl">♨️🥚🥤</div>
+                        <div class="font-jua text-lg text-[#4f2f18]">스파디움24 그랜드 오픈 기념 선물!</div>
+                        <p class="text-xs text-[#6e472b]">사장님의 힐링 타이쿤 운영을 응원하는 특별 지원금입니다.</p>
+                        <button onclick="claimEventGift()" ${eventClaimed ? 'disabled' : ''} class="${eventClaimed ? 'bg-stone-300 text-stone-600' : 'bg-gradient-to-b from-amber-400 to-orange-500 text-[#3d2314] cursor-pointer'} font-jua text-base px-6 py-2.5 rounded-2xl border-2 border-[#5c3722]">
+                            ${eventClaimed ? '오늘 선물 수령 완료' : '💰 1,000 Gold + 💎 30 받기!'}
+                        </button>
+                    </div>
+                `;
+            } else if (type === 'mail') {
+                iconEl.textContent = '✉️';
+                titleEl.textContent = '우편함';
+                bodyEl.innerHTML = `
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <div>
+                            <div class="font-jua text-base">[운영팀] 환영 선물 도착!</div>
+                            <div class="text-xs text-[#6e472b]">양머리 수건 기념 보석 25개 & 하트 100개</div>
+                        </div>
+                        <button onclick="claimMailGift()" ${mailClaimed ? 'disabled' : ''} class="${mailClaimed ? 'bg-stone-300 text-stone-600' : 'bg-emerald-500 text-white cursor-pointer'} font-jua text-sm px-4 py-2 rounded-xl border-2 border-[#1b4332]">
+                            ${mailClaimed ? '수령함' : '받기'}
+                        </button>
+                    </div>
+                `;
+            } else if (type === 'settings') {
+                iconEl.textContent = '⚙️';
+                titleEl.textContent = '환경 설정';
+                bodyEl.innerHTML = `
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <span class="font-jua text-base">🔊 힐링 BGM & 효과음</span>
+                        <button onclick="toggleMute(this)" class="bg-amber-300 font-jua text-sm px-4 py-1.5 rounded-xl border-2 border-[#5c3722] cursor-pointer">
+                            ${TycoonAudio.muted ? '음소거 해제' : '켜짐 (ON)'}
+                        </button>
+                    </div>
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <span class="font-jua text-base">⏩ 시뮬레이션 배속</span>
+                        <button onclick="toggleSimSpeed(this)" class="bg-sky-300 font-jua text-sm px-4 py-1.5 rounded-xl border-2 border-[#5c3722] cursor-pointer">
+                            현재 ${game.simSpeed}배속
+                        </button>
+                    </div>
+                    <div class="bg-[#fffdf8] border-2 border-[#b58463] rounded-2xl p-3.5 flex items-center justify-between">
+                        <span class="font-jua text-base">📷 원본 일러스트 시점 복귀</span>
+                        <button onclick="resetCameraView(); closeModal();" class="bg-emerald-400 text-white font-jua text-sm px-4 py-1.5 rounded-xl border-2 border-[#1b4332] cursor-pointer">
+                            시점 초기화
+                        </button>
+                    </div>
+                `;
+            }
+        }
+
+        function closeModal() {
+            game.activeModal = null;
+            document.getElementById('modal-backdrop').classList.add('hidden');
+        }
+
+        // --- 모달 내 액션 함수들 ---
+        function upgradeFacility(idx) {
+            const f = facilities[idx];
+            if (game.gold < f.cost) {
+                showToast(`골드가 부족합니다! (필요: ${f.cost} Gold)`, 'text-red-300');
+                return;
+            }
+            game.gold -= f.cost;
+            f.level++;
+            f.cost = Math.floor(f.cost * 1.35);
+            addXP(25);
+            TycoonAudio.upgrade();
+
+            if (f.id === 'book_cafe' && missions[0].current < missions[0].target) {
+                missions[0].current++;
+                document.getElementById('active-mission-progress').textContent = `(${missions[0].current}/${missions[0].target})`;
+            }
+            spawnWorldPopup('gold', `+${f.income * f.level} Gold`, f.pos.x, f.pos.y + 1.2, f.pos.z, f.income * f.level);
+            showToast(`✨ [${f.name}] Lv.${f.level} 업그레이드 완료!`, 'text-amber-300');
+            updateHUD();
+            openModal('build');
+        }
+
+        function upgradeStaff(idx) {
+            const st = staffList[idx];
+            if (game.gold < st.cost) {
+                showToast(`골드가 부족합니다!`, 'text-red-300');
+                return;
+            }
+            game.gold -= st.cost;
+            st.level++;
+            st.cost = Math.floor(st.cost * 1.4);
+            addXP(20);
+            TycoonAudio.upgrade();
+            showToast(`🧑‍💼 [${st.name}] Lv.${st.level} 교육 완료!`, 'text-emerald-300');
+            updateHUD();
+            openModal('staff');
+        }
+
+        function claimMission(idx) {
+            const m = missions[idx];
+            if (m.current < m.target || m.claimed) return;
+            m.claimed = true;
+            game.gold += m.rewardGold;
+            game.gems += m.rewardGems;
+            addXP(30);
+            TycoonAudio.upgrade();
+            showToast(`🎊 미션 보상 수령! +${m.rewardGold} Gold & 💎 +${m.rewardGems}`, 'text-amber-300');
+            updateHUD();
+            openModal('missions');
+        }
+
+        function upgradeResearch(idx) {
+            const r = researchList[idx];
+            if (r.level >= r.max || game.gold < r.cost) {
+                showToast('골드가 부족하거나 이미 최고 레벨입니다.', 'text-red-300');
+                return;
+            }
+            game.gold -= r.cost;
+            r.level++;
+            r.cost = Math.floor(r.cost * 1.45);
+            if (r.id === 'capacity_up') game.maxGuests += 30;
+            addXP(30);
+            TycoonAudio.upgrade();
+            showToast(`🧪 [${r.name}] 연구 완료!`, 'text-sky-300');
+            updateHUD();
+            openModal('research');
+        }
+
+        function buyShopPack(kind) {
+            if (kind === 'gold') {
+                if (game.gems < 20) return showToast('보석이 부족합니다!', 'text-red-300');
+                game.gems -= 20;
+                game.gold += 1500;
+                TycoonAudio.coin();
+                showToast('💰 +1,500 Gold 구매 완료!', 'text-amber-300');
+            } else if (kind === 'fever') {
+                if (game.gold < 300) return showToast('골드가 부족합니다!', 'text-red-300');
+                game.gold -= 300;
+                game.fever = 100;
+                TycoonAudio.upgrade();
+                showToast('⚡ 에너지 피버 게이지 100% 충전!', 'text-yellow-300');
+            } else if (kind === 'promo') {
+                if (game.gold < 450) return showToast('골드가 부족합니다!', 'text-red-300');
+                game.gold -= 450;
+                game.baseGuestCount = Math.min(game.maxGuests, game.baseGuestCount + 12);
+                game.hearts += 50;
+                TycoonAudio.upgrade();
+                showToast('📣 홍보 성공! 손님 +12명 & ❤️ +50!', 'text-emerald-300');
+            }
+            updateHUD();
+        }
+
+        function claimEventGift() {
+            if (eventClaimed) return;
+            eventClaimed = true;
+            game.gold += 1000;
+            game.gems += 30;
+            TycoonAudio.upgrade();
+            showToast('🎁 이벤트 선물 수령 완료! (+1,000 Gold, 💎 +30)', 'text-amber-300');
+            updateHUD();
+            openModal('event');
+        }
+
+        function claimMailGift() {
+            if (mailClaimed) return;
+            mailClaimed = true;
+            game.gems += 25;
+            game.hearts += 100;
+            document.getElementById('mail-badge').classList.add('hidden');
+            TycoonAudio.upgrade();
+            showToast('✉️ 우편 보상 수령 완료! (💎 +25, ❤️ +100)', 'text-emerald-300');
+            updateHUD();
+            openModal('mail');
+        }
+
+        function toggleMute(btn) {
+            TycoonAudio.muted = !TycoonAudio.muted;
+            btn.textContent = TycoonAudio.muted ? '음소거 해제' : '켜짐 (ON)';
+        }
+
+        function toggleSimSpeed(btn) {
+            game.simSpeed = game.simSpeed === 1 ? 2 : 1;
+            btn.textContent = `현재 ${game.simSpeed}배속`;
+        }
+
+        function resetCameraView() {
+            camAngle = DEFAULT_CAM_ANGLE;
+            camZoom = 1.0;
+            camTarget.set(-0.5, 0.8, 0.5);
+            showToast('📷 스파디움24 기본 아이소메트릭 시점으로 복귀했습니다.');
+        }
+
+        // --- 상단 HUD 수치 업데이트 ---
+        function updateHUD() {
+            document.getElementById('hud-level').textContent = game.level;
+            document.getElementById('hud-xp-bar').style.width = `${(game.xp / game.xpMax) * 100}%`;
+            document.getElementById('hud-gold').textContent = game.gold.toLocaleString();
+            document.getElementById('hud-gems').textContent = game.gems.toLocaleString();
+            document.getElementById('hud-hearts').textContent = game.hearts.toLocaleString();
+            document.getElementById('hud-fever-bar').style.width = `${game.fever}%`;
+
+            const totalMins = Math.floor(game.timeMinutes) % (24 * 60);
+            const h24 = Math.floor(totalMins / 60);
+            const mins = (totalMins % 60).toString().padStart(2, '0');
+            const ampm = h24 < 12 ? '오전' : '오후';
+            const h12 = h24 === 0 ? 12 : (h24 > 12 ? h24 - 12 : h24);
+            document.getElementById('hud-clock').textContent = `${ampm} ${h12}:${mins}`;
+
+            const currentGuests = Math.min(game.maxGuests, game.baseGuestCount + facilities.reduce((acc, f) => acc + f.level, 0));
+            document.getElementById('hud-guests').textContent = `${currentGuests}/${game.maxGuests}`;
+        }
+
+        // --- 3D 좌표 -> 2D 화면 좌표 투영 유틸 ---
+        function projectToScreen(vec3) {
+            const v = vec3.clone().project(camera);
+            if (v.z > 1) return null;
+            return {
+                x: (v.x * 0.5 + 0.5) * window.innerWidth,
+                y: (-v.y * 0.5 + 0.5) * window.innerHeight
+            };
+        }
+
+        // --- 매 프레임 시뮬레이션 업데이트 ---
+        let passiveIncomeTimer = 0;
+        let hudSyncTimer = 0;
+
+        function updateSimulation(dt) {
+            const simDt = dt * game.simSpeed * (game.feverActive ? 1.8 : 1.0);
+
+            // 시간 & 피버 게이지 업데이트
+            game.timeMinutes += simDt * 1.4;
+            if (game.feverActive) {
+                game.feverTimer -= dt;
+                game.fever = Math.max(0, (game.feverTimer / 18) * 100);
+                if (game.feverTimer <= 0) {
+                    game.feverActive = false;
+                    document.getElementById('fever-btn').classList.remove('fever-active');
+                    showToast('⚡ 피버 타임이 종료되었습니다.');
+                }
+            } else {
+                game.fever = Math.min(100, game.fever + simDt * 1.2);
+            }
+
+            // 참숯 화로 불꽃 애니메이션
+            fireEmbers.forEach((em, idx) => {
+                em.position.y = 0.85 + Math.abs(Math.sin(clock.elapsedTime * 5 + idx)) * 0.28;
+            });
+
+            // 폭포수 물줄기 애니메이션
+            waterfallDrops.forEach(drop => {
+                drop.position.y -= simDt * 2.2;
+                if (drop.position.y < 0.5) drop.position.y = 1.75;
+            });
+
+            // 주기적으로 시설 위 '+100 Gold' 및 '❤️' 팝업 생성
+            passiveIncomeTimer += simDt;
+            if (passiveIncomeTimer >= 4.2) {
+                passiveIncomeTimer = 0;
+                const f = facilities[Math.floor(Math.random() * facilities.length)];
+                const ticketBonus = 1 + researchList[0].level * 0.25;
+                const val = Math.round((100 + (f.level - 1) * 35) * ticketBonus);
+
+                if (Math.random() < 0.75) {
+                    spawnWorldPopup('gold', `+${val} Gold`, f.pos.x + (Math.random() - 0.5) * 2, f.pos.y + 0.9, f.pos.z + (Math.random() - 0.5) * 2, val);
+                } else {
+                    spawnWorldPopup('heart', `+15`, f.pos.x, f.pos.y + 0.9, f.pos.z, 15);
+                }
+
+                // 미션 진행도 자동 증가
+                if (f.id === 'snack_corner' && missions[1].current < missions[1].target) missions[1].current++;
+                if (f.id === 'sleep_capsule' && missions[2].current < missions[2].target) missions[2].current++;
+            }
+
+            // 자석 팁 회수 연구 레벨이 있으면 자동 수거
+            if (researchList[1].level > 0 && floatingPopups.length > 0 && Math.random() < dt * (0.4 * researchList[1].level)) {
+                collectSinglePopup(floatingPopups[0]);
+            }
+
+            // 손님 캐릭터 AI 이동 & 말풍선 투영
+            activeGuests.forEach(g => {
+                if (g.stationary) {
+                    g.mesh.position.y = g.baseY + Math.sin(clock.elapsedTime * 2.6 + g.phase) * 0.03;
+                } else {
+                    const dx = g.targetX - g.mesh.position.x;
+                    const dz = g.targetZ - g.mesh.position.z;
+                    const dist = Math.hypot(dx, dz);
+                    if (dist < 0.5) {
+                        const nextWp = g.waypoints[Math.floor(Math.random() * g.waypoints.length)];
+                        g.targetX = nextWp.x + (Math.random() - 0.5) * 1.4;
+                        g.targetZ = nextWp.z + (Math.random() - 0.5) * 1.4;
+
+                        if (nextWp.isCoin) {
+                            spawnWorldPopup('gold', '+100 Gold', g.mesh.position.x, 1.9, g.mesh.position.z, 100);
+                        } else if (nextWp.bubble) {
+                            g.bubbleEl.innerHTML = `<div class="speech-bubble">${nextWp.bubble}</div>`;
+                            g.bubbleEl.style.display = 'block';
+                            g.bubbleTimer = 3.2;
+                        }
+                    } else {
+                        const spd = 2.1 * (game.feverActive ? 1.6 : 1.0);
+                        g.mesh.position.x += (dx / dist) * spd * simDt;
+                        g.mesh.position.z += (dz / dist) * spd * simDt;
+                        g.mesh.position.y = Math.abs(Math.sin(clock.elapsedTime * 8 + g.phase)) * 0.08;
+                        g.mesh.rotation.y = Math.atan2(dx, dz);
+                    }
+                }
+
+                if (g.bubbleTimer > 0 && g.bubbleTimer < 900) {
+                    g.bubbleTimer -= dt;
+                    if (g.bubbleTimer <= 0) {
+                        g.bubbleEl.style.display = 'none';
+                    }
+                }
+
+                if (g.bubbleEl.style.display !== 'none') {
+                    const screenPos = projectToScreen(new THREE.Vector3(g.mesh.position.x, g.mesh.position.y + 1.65, g.mesh.position.z));
+                    if (screenPos) {
+                        g.bubbleEl.style.left = `${screenPos.x}px`;
+                        g.bubbleEl.style.top = `${screenPos.y}px`;
+                    }
+                }
+            });
+
+            // 구역 라벨 위치 동기화
+            zoneAnchors.forEach(anchor => {
+                const screenPos = projectToScreen(anchor.pos);
+                if (screenPos) {
+                    anchor.el.style.display = 'block';
+                    anchor.el.style.left = `${screenPos.x}px`;
+                    anchor.el.style.top = `${screenPos.y}px`;
+                } else {
+                    anchor.el.style.display = 'none';
+                }
+            });
+
+            // 떠다니는 코인/하트 팝업 위치 동기화
+            for (let i = floatingPopups.length - 1; i >= 0; i--) {
+                const p = floatingPopups[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    if (p.el.parentNode) p.el.parentNode.removeChild(p.el);
+                    floatingPopups.splice(i, 1);
+                    continue;
+                }
+                const screenPos = projectToScreen(p.pos);
+                if (screenPos) {
+                    p.el.style.display = 'flex';
+                    p.el.style.left = `${screenPos.x}px`;
+                    p.el.style.top = `${screenPos.y}px`;
+                } else {
+                    p.el.style.display = 'none';
+                }
+            }
+
+            // 키보드 이동 (직접 탐험 모드일 때는 캐릭터 이동, 타이쿤 모드일 때는 카메라 패닝)
+            const speedMult = isSneaking ? 0.52 : 1.0;
+            const moveSpeed = (walkMode ? 8.2 * speedMult : 14) * dt;
+            const fwd = new THREE.Vector3(-Math.sin(camAngle), 0, -Math.cos(camAngle));
+            const rgt = new THREE.Vector3(Math.cos(camAngle), 0, -Math.sin(camAngle));
+            const moveVec = new THREE.Vector3();
+            if (keys.w || keys.ArrowUp) moveVec.add(fwd);
+            if (keys.s || keys.ArrowDown) moveVec.sub(fwd);
+            if (keys.d || keys.ArrowRight) moveVec.add(rgt);
+            if (keys.a || keys.ArrowLeft) moveVec.sub(rgt);
+            if (Math.abs(joyVec.x) > 0.05 || Math.abs(joyVec.y) > 0.05) {
+                moveVec.addScaledVector(rgt, joyVec.x);
+                moveVec.addScaledVector(fwd, -joyVec.y);
+            }
+
+            if (walkMode && playerMesh) {
+                // 비밀의 방 문 슬라이딩 애니메이션
+                if (secretDoorMesh) {
+                    const targetDoorZ = secretDoorOpen ? 2.4 : 5.0;
+                    secretDoorMesh.position.z += (targetDoorZ - secretDoorMesh.position.z) * 0.14;
+                }
+
+                // 플레이어 이동 (비밀의 방 문이 열려있으면 x: -27.8까지 진입 허용!)
+                const minX = (secretDoorOpen && playerPos.z > 2.2 && playerPos.z < 7.8) ? -27.8 : -20.5;
+                if (!isHidingInCapsule && moveVec.lengthSq() > 0) {
+                    moveVec.normalize();
+                    playerPos.x = THREE.MathUtils.clamp(playerPos.x + moveVec.x * moveSpeed, minX, 19.0);
+                    playerPos.z = THREE.MathUtils.clamp(playerPos.z + moveVec.z * moveSpeed, -15.0, 15.5);
+                    playerMesh.rotation.y = Math.atan2(moveVec.x, moveVec.z);
+                    playerMesh.position.y = Math.abs(Math.sin(clock.elapsedTime * (isSneaking ? 7 : 12))) * (isSneaking ? 0.05 : 0.11);
+                } else {
+                    playerMesh.position.y = 0;
+                }
+
+                // 복층 다락 계단 높이 자동 보정
+                if (playerPos.x < -9.5 && playerPos.x > -21.2 && playerPos.z < -4.2 && playerPos.z > -15.5) {
+                    if (playerPos.x > -11.4 && playerPos.z > -9.6) {
+                        const t = THREE.MathUtils.clamp((-4.2 - playerPos.z) / 5.2, 0, 1);
+                        playerPos.y = t * 2.55;
+                    } else if (playerPos.z <= -9.6 || playerPos.x <= -16.5) {
+                        playerPos.y = 2.55;
+                    }
+                } else {
+                    playerPos.y = 0;
+                }
+                playerMesh.position.set(playerPos.x, playerPos.y + playerMesh.position.y, playerPos.z);
+
+                // 배고픔/기력 서서히 감소 & 상단 배지 업데이트
+                const inSecretRoom = playerPos.x < -21.3;
+                playerHunger = Math.max(0, playerHunger - dt * (inSecretRoom ? 0.2 : 0.8));
+                playerEnergy = Math.max(0, playerEnergy - dt * (inSecretRoom ? 0.15 : 0.65));
+                const hBar = document.getElementById('adv-hunger-bar');
+                const eBar = document.getElementById('adv-energy-bar');
+                if (hBar) hBar.style.width = `${playerHunger}%`;
+                if (eBar) eBar.style.width = `${playerEnergy}%`;
+
+                // 상황별 액션 버튼 문구 자동 안내
+                const actBtn = document.getElementById('btn-action');
+                if (actBtn) {
+                    if (Math.hypot(playerPos.x - (-20.2), playerPos.z - 5.0) < 3.2) {
+                        actBtn.textContent = secretDoorOpen ? '🚪 비밀책장 닫기 [Space]' : '✨ 비밀의 방 열기 [Space]';
+                    } else if (Math.hypot(playerPos.x - (-26.8), playerPos.z - 3.0) < 2.6) {
+                        actBtn.textContent = '💤 비밀침대에서 자기 [Space]';
+                    } else if (Math.hypot(playerPos.x - (-26.8), playerPos.z - 6.8) < 2.6 || Math.hypot(playerPos.x - 4.5, playerPos.z - 1.5) < 3.5) {
+                        actBtn.textContent = '🥚 계란·식혜 먹기 [Space]';
+                    } else if (playerPos.x > 17.0 && playerPos.z < -6.0) {
+                        actBtn.textContent = isHidingInCapsule ? '🚶 수면캡슐 나오기 [Space]' : '🛌 수면캡슐 숨기 [Space]';
+                    } else {
+                        actBtn.textContent = '💰 코인 줍기 / 조사 [Space]';
+                    }
+                }
+
+                // 추격자 '엄마' AI (비밀의 방 x < -21.3 내부 및 수면캡슐 은신 시 절대 못 들어옴)
+                if (momMesh) {
+                    const distToPlayer = Math.hypot(playerPos.x - momPos.x, playerPos.z - momPos.z);
+                    const canDetect = !inSecretRoom && !isHidingInCapsule && distToPlayer < (isSneaking ? 6.5 : 13.5);
+                    const distPill = document.getElementById('mom-dist-text');
+
+                    if (canDetect) {
+                        const dx = playerPos.x - momPos.x;
+                        const dz = playerPos.z - momPos.z;
+                        const d = Math.max(0.1, Math.hypot(dx, dz));
+                        momPos.x = THREE.MathUtils.clamp(momPos.x + (dx / d) * 4.4 * dt, -20.2, 18.5);
+                        momPos.z = THREE.MathUtils.clamp(momPos.z + (dz / d) * 4.4 * dt, -14.5, 14.8);
+                        momMesh.rotation.y = Math.atan2(dx, dz);
+                        if (distPill) distPill.textContent = `🚨 추격중 (${Math.round(distToPlayer)}m)`;
+
+                        if (distToPlayer < 1.15) {
+                            // 엄마에게 잡히면 입구(-11.4, 7.8)로 되돌아감
+                            playerPos.set(-11.4, 0, 7.8);
+                            momPos.set(8.5, 0, -4.5);
+                            showToast('😱 엄마에게 잡혔다! "어딜 도망다니니!" (입구에서 재시작)', 'text-rose-300');
+                        }
+                    } else {
+                        // 평상시 찜질방 순찰
+                        const patrolX = Math.sin(clock.elapsedTime * 0.38) * 13.0;
+                        const patrolZ = Math.cos(clock.elapsedTime * 0.29) * 9.0;
+                        const dx = patrolX - momPos.x;
+                        const dz = patrolZ - momPos.z;
+                        const d = Math.max(0.1, Math.hypot(dx, dz));
+                        momPos.x += (dx / d) * 2.5 * dt;
+                        momPos.z += (dz / d) * 2.5 * dt;
+                        momMesh.rotation.y = Math.atan2(dx, dz);
+                        if (distPill) distPill.textContent = inSecretRoom ? '🛡️ 비밀의 방 안전' : '순찰중';
+                    }
+                    momMesh.position.set(momPos.x, Math.abs(Math.sin(clock.elapsedTime * 9)) * 0.08, momPos.z);
+
+                    if (momBubbleEl) {
+                        const mScreen = projectToScreen(new THREE.Vector3(momPos.x, 1.85, momPos.z));
+                        if (mScreen) {
+                            momBubbleEl.style.display = 'block';
+                            momBubbleEl.style.left = `${mScreen.x}px`;
+                            momBubbleEl.style.top = `${mScreen.y}px`;
+                            momBubbleEl.firstElementChild.textContent = canDetect ? '👩 엄마: 거기 서라!!' : '👩 엄마: 어디 갔지?';
+                        }
+                    }
+                }
+
+                camTarget.lerp(new THREE.Vector3(playerPos.x, playerPos.y + 1.0, playerPos.z), 0.16);
+
+                const dist = 17.5 * camZoom;
+                const height = 14.5 * camZoom;
+                camera.position.set(
+                    camTarget.x + Math.sin(camAngle) * dist,
+                    camTarget.y + height,
+                    camTarget.z + Math.cos(camAngle) * dist
+                );
+                camera.lookAt(camTarget);
+            } else {
+                if (moveVec.lengthSq() > 0) {
+                    moveVec.normalize();
+                    camTarget.addScaledVector(moveVec, moveSpeed);
+                }
+                camTarget.x = THREE.MathUtils.clamp(camTarget.x, -14, 14);
+                camTarget.z = THREE.MathUtils.clamp(camTarget.z, -12, 12);
+
+                const dist = 34 * camZoom;
+                const height = 29 * camZoom;
+                camera.position.set(
+                    camTarget.x + Math.sin(camAngle) * dist,
+                    camTarget.y + height,
+                    camTarget.z + Math.cos(camAngle) * dist
+                );
+                camera.lookAt(camTarget);
+            }
+
+            hudSyncTimer += dt;
+            if (hudSyncTimer >= 0.4) {
+                hudSyncTimer = 0;
+                updateHUD();
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.1);
+            updateSimulation(dt);
+            renderer.render(scene, camera);
+        }
+
+        // --- 마우스 드래그, 터치, 키보드 입력 설정 ---
+        function setupInputHandlers() {
+            const canvas = document.getElementById('game-canvas');
+            let isDragging = false;
+            let prevX = 0, prevY = 0;
+
+            canvas.addEventListener('pointerdown', e => {
+                TycoonAudio.init();
+                isDragging = true;
+                prevX = e.clientX;
+                prevY = e.clientY;
+            });
+
+            window.addEventListener('pointermove', e => {
+                if (!isDragging) return;
+                const dx = e.clientX - prevX;
+                const dy = e.clientY - prevY;
+                prevX = e.clientX;
+                prevY = e.clientY;
+
+                const panScale = 0.032 * camZoom;
+                const fwd = new THREE.Vector3(-Math.sin(camAngle), 0, -Math.cos(camAngle));
+                const rgt = new THREE.Vector3(Math.cos(camAngle), 0, -Math.sin(camAngle));
+                camTarget.addScaledVector(rgt, -dx * panScale);
+                camTarget.addScaledVector(fwd, dy * panScale);
+            });
+
+            window.addEventListener('pointerup', () => { isDragging = false; });
+
+            canvas.addEventListener('wheel', e => {
+                camZoom = THREE.MathUtils.clamp(camZoom + e.deltaY * 0.0007, 0.55, 1.35);
+            }, { passive: true });
+
+            window.addEventListener('keydown', e => {
+                const k = e.key;
+                if (k === 'w' || k === 'W') keys.w = true;
+                if (k === 'a' || k === 'A') keys.a = true;
+                if (k === 's' || k === 'S') keys.s = true;
+                if (k === 'd' || k === 'D') keys.d = true;
+                if (k === 'ArrowUp') keys.ArrowUp = true;
+                if (k === 'ArrowDown') keys.ArrowDown = true;
+                if (k === 'ArrowLeft') keys.ArrowLeft = true;
+                if (k === 'ArrowRight') keys.ArrowRight = true;
+
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    TycoonAudio.init();
+                    triggerContextAction();
+                }
+                if (k === 'Shift') setSneak(true);
+                if (k === 'g' || k === 'G') toggleWalkMode();
+                if (k === 'f' || k === 'F') triggerFeverMode();
+                if (k === 'r' || k === 'R') {
+                    if (walkMode) toggleWalkMode();
+                    else resetCameraView();
+                }
+                if (k === 'q' || k === 'Q') camAngle -= 0.15;
+                if (k === 'e' || k === 'E') camAngle += 0.15;
+                if (k === '+' || k === '=' || k === 'z' || k === 'Z') camZoom = Math.max(0.55, camZoom - 0.08);
+                if (k === '-' || k === '_' || k === 'x' || k === 'X') camZoom = Math.min(1.35, camZoom + 0.08);
+
+                if (k === '1') openModal('build');
+                if (k === '2') openModal('book');
+                if (k === '3') openModal('shop');
+                if (k === '4') openModal('staff');
+                if (k === '5') openModal('missions');
+                if (k === '6') openModal('research');
+                if (k === 'Escape') closeModal();
+            });
+
+            window.addEventListener('keyup', e => {
+                const k = e.key;
+                if (k === 'w' || k === 'W') keys.w = false;
+                if (k === 'a' || k === 'A') keys.a = false;
+                if (k === 's' || k === 'S') keys.s = false;
+                if (k === 'd' || k === 'D') keys.d = false;
+                if (k === 'ArrowUp') keys.ArrowUp = false;
+                if (k === 'ArrowDown') keys.ArrowDown = false;
+                if (k === 'ArrowLeft') keys.ArrowLeft = false;
+                if (k === 'ArrowRight') keys.ArrowRight = false;
+                if (k === 'Shift') setSneak(false);
+            });
+
+            // 모바일 & 터치 가상 조이스틱 바인딩
+            const joyZone = document.getElementById('joy-zone');
+            const joyStick = document.getElementById('joy-stick');
+            if (joyZone && joyStick) {
+                let joyActive = false;
+                const updateJoy = (clientX, clientY) => {
+                    const rect = joyZone.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const maxR = rect.width * 0.35;
+                    let dx = clientX - cx;
+                    let dy = clientY - cy;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > maxR) {
+                        dx = (dx / dist) * maxR;
+                        dy = (dy / dist) * maxR;
+                    }
+                    joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+                    joyVec.x = dx / maxR;
+                    joyVec.y = dy / maxR;
+                };
+                joyZone.addEventListener('pointerdown', e => {
+                    e.stopPropagation();
+                    TycoonAudio.init();
+                    joyActive = true;
+                    joyZone.setPointerCapture(e.pointerId);
+                    updateJoy(e.clientX, e.clientY);
+                });
+                joyZone.addEventListener('pointermove', e => {
+                    if (!joyActive) return;
+                    e.stopPropagation();
+                    updateJoy(e.clientX, e.clientY);
+                });
+                const resetJoy = () => {
+                    joyActive = false;
+                    joyVec.x = 0;
+                    joyVec.y = 0;
+                    joyStick.style.transform = 'translate(0px, 0px)';
+                };
+                joyZone.addEventListener('pointerup', resetJoy);
+                joyZone.addEventListener('pointercancel', resetJoy);
+            }
+        }
+
+        window.onload = function () {
+            initThree();
+            setupInputHandlers();
+            updateHUD();
+            animate();
+        };
+    </script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

@@ -1,0 +1,1974 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SUPER CLAW 3D - 아케이드 인형 뽑기 v2.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #070913;
+            font-family: 'Noto Sans KR', sans-serif;
+            color: #ffffff;
+        }
+        .font-arcade {
+            font-family: 'Black Han Sans', sans-serif;
+            letter-spacing: 0.03em;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            touch-action: none;
+        }
+        .neon-pink {
+            text-shadow: 0 0 8px #ff2a85, 0 0 20px #ff2a85, 0 0 36px #d9006c;
+        }
+        .neon-cyan {
+            text-shadow: 0 0 8px #00f3ff, 0 0 18px #00f3ff;
+        }
+        .kbd-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1px 6px;
+            font-size: 11px;
+            font-weight: 800;
+            border-radius: 5px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            color: #f8fafc;
+            box-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+        }
+        .arcade-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+            cursor: pointer;
+        }
+        .arcade-btn:active {
+            transform: translateY(3px) scale(0.97);
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.75) translateY(15px); opacity: 0; }
+            70% { transform: scale(1.03) translateY(-2px); opacity: 1; }
+            100% { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.38s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes dangerPulse {
+            0%, 100% { color: #ff3b5c; text-shadow: 0 0 12px #ff002b; transform: scale(1.08); }
+            50% { color: #ffffff; text-shadow: 0 0 4px #ff002b; transform: scale(1); }
+        }
+        .timer-danger {
+            animation: dangerPulse 0.45s infinite ease-in-out;
+        }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(236, 72, 153, 0.6);
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D 렌더링 캔버스 -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 상단 HUD 오버레이 -->
+    <div class="fixed top-0 left-0 w-full p-3 md:p-4 pointer-events-none flex flex-col gap-2 z-20">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- 좌측: 코인, 타이머, 점수, 도감 현황 -->
+            <div class="flex items-center gap-2.5 md:gap-4 bg-slate-900/90 backdrop-blur-md border border-pink-500/50 rounded-2xl px-3.5 py-2 shadow-[0_0_25px_rgba(236,72,153,0.3)] pointer-events-auto">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xl md:text-2xl">🪙</span>
+                    <div>
+                        <div class="text-[9px] text-pink-300 font-bold tracking-wider">COIN</div>
+                        <div id="hud-coins" class="font-arcade text-lg md:text-2xl text-yellow-400 leading-none">5</div>
+                    </div>
+                </div>
+                <div class="w-px h-7 bg-white/15"></div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xl md:text-2xl">⏱️</span>
+                    <div>
+                        <div class="text-[9px] text-rose-300 font-bold tracking-wider">TIME</div>
+                        <div id="hud-timer" class="font-arcade text-lg md:text-2xl text-white leading-none w-12">25.0</div>
+                    </div>
+                </div>
+                <div class="w-px h-7 bg-white/15"></div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xl md:text-2xl">🏆</span>
+                    <div>
+                        <div class="text-[9px] text-cyan-300 font-bold tracking-wider">SCORE</div>
+                        <div id="hud-score" class="font-arcade text-lg md:text-2xl text-cyan-300 leading-none">0</div>
+                    </div>
+                </div>
+                <div class="w-px h-7 bg-white/15 hidden sm:block"></div>
+                <div class="hidden sm:flex items-center gap-1.5">
+                    <span class="text-xl md:text-2xl">🧸</span>
+                    <div>
+                        <div class="text-[9px] text-emerald-300 font-bold tracking-wider">DEX</div>
+                        <div id="hud-dex" class="font-arcade text-lg md:text-2xl text-emerald-300 leading-none">0 / 6</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 중앙: 실시간 안내 배너 -->
+            <div class="hidden xl:flex items-center gap-2.5 bg-indigo-950/90 backdrop-blur-md border border-cyan-400/50 rounded-full px-5 py-2 shadow-[0_0_20px_rgba(0,243,255,0.25)]">
+                <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+                <span id="status-text" class="font-arcade text-base text-white tracking-wide">ENTER 키를 눌러 코인을 투입하세요!</span>
+            </div>
+
+            <!-- 우측: 난이도 전환, 시점, 도감, 사운드, 리셋 버튼 -->
+            <div class="flex items-center gap-1.5 md:gap-2 pointer-events-auto">
+                <button id="btn-difficulty" class="arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1.5 shadow-lg">
+                    <span id="diff-badge-icon">😊</span>
+                    <span id="diff-badge-text" class="text-emerald-300">일반 모드</span>
+                    <span class="kbd-badge">1/2</span>
+                </button>
+                <button id="btn-camera" class="arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1.5 shadow-lg">
+                    <span>🎥</span>
+                    <span id="camera-label" class="hidden sm:inline text-cyan-300">정면 뷰</span>
+                    <span class="kbd-badge">C</span>
+                </button>
+                <button id="btn-collection" class="arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-pink-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1.5 shadow-lg">
+                    <span>📖</span>
+                    <span class="hidden sm:inline text-pink-300">도감</span>
+                    <span class="kbd-badge">I</span>
+                </button>
+                <button id="btn-mute" class="arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-amber-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1 shadow-lg">
+                    <span id="mute-icon">🔊</span>
+                    <span class="kbd-badge hidden md:inline-flex">M</span>
+                </button>
+                <button id="btn-reset" class="arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-rose-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1 shadow-lg">
+                    <span>🔄</span>
+                    <span class="hidden sm:inline text-rose-300">리셋</span>
+                    <span class="kbd-badge hidden md:inline-flex">R</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 중단 화면용 상태 배너 -->
+        <div class="flex xl:hidden justify-center">
+            <div class="bg-indigo-950/90 border border-cyan-400/50 rounded-full px-4 py-1 text-center shadow-md">
+                <span id="status-text-mobile" class="font-arcade text-xs sm:text-sm text-white">ENTER / 시작 버튼을 눌러 코인을 투입하세요!</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 하단 단축키 안내 바 (데스크톱) & 모바일 터치 컨트롤 -->
+    <div class="fixed bottom-0 left-0 w-full p-3 md:p-4 pointer-events-none flex flex-col md:flex-row items-center justify-between gap-3 z-20">
+        <!-- 좌측 하단: 키보드 조작 가이드 -->
+        <div class="hidden md:flex flex-wrap items-center gap-2 bg-slate-950/85 backdrop-blur-md border border-slate-700/80 rounded-2xl px-4 py-2 text-xs text-slate-300 shadow-xl">
+            <span class="flex items-center gap-1"><span class="kbd-badge">↑↓←→</span>/<span class="kbd-badge">WASD</span> 이동</span>
+            <span class="text-slate-600">|</span>
+            <span class="flex items-center gap-1"><span class="kbd-badge">Space</span>/<span class="kbd-badge">Enter</span> 코인·집게</span>
+            <span class="text-slate-600">|</span>
+            <span class="flex items-center gap-1"><span class="kbd-badge">Q</span><span class="kbd-badge">E</span><span class="kbd-badge">C</span> 시점전환</span>
+            <span class="text-slate-600">|</span>
+            <span class="flex items-center gap-1"><span class="kbd-badge">1</span>일반 <span class="kbd-badge">2</span>하드코어</span>
+            <span class="text-slate-600">|</span>
+            <span class="flex items-center gap-1"><span class="kbd-badge">F</span> 무료코인</span>
+        </div>
+
+        <!-- 모바일/태블릿 전용 터치 패드 -->
+        <div class="flex md:hidden w-full items-end justify-between px-2 pb-1">
+            <!-- 십자 방향키 -->
+            <div class="grid grid-cols-3 gap-1.5 pointer-events-auto bg-slate-900/75 p-2 rounded-2xl border border-white/15 backdrop-blur-sm">
+                <div></div>
+                <button id="touch-up" class="arcade-btn w-12 h-12 rounded-xl bg-slate-800 border border-cyan-400/50 flex items-center justify-center text-xl shadow-md">▲</button>
+                <div></div>
+                <button id="touch-left" class="arcade-btn w-12 h-12 rounded-xl bg-slate-800 border border-cyan-400/50 flex items-center justify-center text-xl shadow-md">◀</button>
+                <button id="touch-down" class="arcade-btn w-12 h-12 rounded-xl bg-slate-800 border border-cyan-400/50 flex items-center justify-center text-xl shadow-md">▼</button>
+                <button id="touch-right" class="arcade-btn w-12 h-12 rounded-xl bg-slate-800 border border-cyan-400/50 flex items-center justify-center text-xl shadow-md">▶</button>
+            </div>
+
+            <!-- 우측 액션 버튼 (코인 투입 / 집게 내리기) -->
+            <div class="flex flex-col items-end gap-2 pointer-events-auto">
+                <button id="touch-action" class="arcade-btn w-24 h-24 rounded-full bg-gradient-to-br from-pink-500 to-rose-600 border-4 border-pink-300/70 font-arcade text-lg text-white shadow-[0_6px_20px_rgba(244,63,94,0.6)] flex flex-col items-center justify-center leading-tight">
+                    <span id="touch-action-icon" class="text-2xl">🪙</span>
+                    <span id="touch-action-label">코인투입</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 우측 하단: 무료 코인 리필 알림 버튼 (코인 0일 때 강조) -->
+        <div id="refill-container" class="hidden pointer-events-auto">
+            <button id="btn-refill-coins" class="arcade-btn bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-arcade text-sm md:text-base px-4 py-2 rounded-xl shadow-[0_0_20px_rgba(250,204,21,0.6)] flex items-center gap-1.5 animate-bounce">
+                <span>🪙 무료 코인 +3 충전</span>
+                <span class="kbd-badge !text-yellow-300">F</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 시작 타이틀 오버레이 -->
+    <div id="start-overlay" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-40 p-4 text-center">
+        <div class="max-w-lg w-full bg-slate-900/95 border-2 border-pink-500 rounded-3xl p-6 md:p-8 shadow-[0_0_60px_rgba(236,72,153,0.45)] animate-pop">
+            <div class="inline-block bg-pink-500/20 border border-pink-400 text-pink-300 text-xs font-bold px-3 py-1 rounded-full mb-2 tracking-widest">
+                ✨ 3D ARCADE CLAW MACHINE v2.0 ✨
+            </div>
+            <h1 class="font-arcade text-4xl md:text-6xl text-white neon-pink mb-2">
+                SUPER CLAW 3D
+            </h1>
+            <p class="text-slate-300 text-xs md:text-sm mb-5 leading-relaxed">
+                바닥에 투사되는 <span class="text-cyan-300 font-bold">레이저 조준점</span>이 <span class="text-emerald-400 font-bold">초록색</span>으로 빛날 때 집게를 내리세요!<br>
+                시점 전환(<span class="text-cyan-300 font-bold">Q/E/C</span>)으로 깊이를 맞추고 6종 인형을 모두 수집해 보세요.
+            </p>
+
+            <!-- 난이도 선택 카드 -->
+            <div class="grid grid-cols-2 gap-3 mb-5">
+                <button id="select-normal" class="arcade-btn text-left p-3.5 rounded-2xl border-2 border-emerald-400 bg-emerald-950/50 shadow-[0_0_15px_rgba(52,211,153,0.25)]">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-arcade text-base md:text-lg text-emerald-300">😊 일반 모드</span>
+                        <span class="kbd-badge">1</span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 leading-snug">
+                        • 25초 여유로운 제한시간<br>
+                        • 넓은 정중앙 판정 & 안정적 악력
+                    </p>
+                </button>
+                <button id="select-hardcore" class="arcade-btn text-left p-3.5 rounded-2xl border-2 border-slate-700 bg-slate-950/70 opacity-80 hover:opacity-100">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="font-arcade text-base md:text-lg text-rose-400">🔥 하드코어</span>
+                        <span class="kbd-badge">2</span>
+                    </div>
+                    <p class="text-[11px] text-slate-300 leading-snug">
+                        • 15초 타임어택 & 초정밀 판정<br>
+                        • 상단 레일 '덜컹' 충격 & 높은 가드
+                    </p>
+                </button>
+            </div>
+
+            <!-- 조작 가이드 요약 -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 mb-6 grid grid-cols-2 gap-2 text-xs text-left">
+                <div class="flex items-center justify-between bg-slate-900/90 px-2.5 py-1.5 rounded-xl">
+                    <span class="text-slate-300">시작 / 내리기</span>
+                    <div class="flex gap-1"><span class="kbd-badge">Enter</span><span class="kbd-badge">Space</span></div>
+                </div>
+                <div class="flex items-center justify-between bg-slate-900/90 px-2.5 py-1.5 rounded-xl">
+                    <span class="text-slate-300">크레인 이동</span>
+                    <div class="flex gap-1"><span class="kbd-badge">↑↓←→</span><span class="kbd-badge">WASD</span></div>
+                </div>
+                <div class="flex items-center justify-between bg-slate-900/90 px-2.5 py-1.5 rounded-xl">
+                    <span class="text-slate-300">3D 시점 전환</span>
+                    <div class="flex gap-1"><span class="kbd-badge">Q</span><span class="kbd-badge">E</span><span class="kbd-badge">C</span></div>
+                </div>
+                <div class="flex items-center justify-between bg-slate-900/90 px-2.5 py-1.5 rounded-xl">
+                    <span class="text-slate-300">도감 / 음소거</span>
+                    <div class="flex gap-1"><span class="kbd-badge">I</span><span class="kbd-badge">M</span></div>
+                </div>
+            </div>
+
+            <button id="btn-start-game" class="arcade-btn w-full py-4 rounded-2xl bg-gradient-to-r from-pink-600 via-rose-500 to-amber-500 font-arcade text-2xl text-white shadow-[0_6px_0_#9f1239]">
+                🪙 코인 넣고 게임 시작 (ENTER)
+            </button>
+        </div>
+    </div>
+
+    <!-- 인형 획득 축하 팝업 -->
+    <div id="win-popup" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-40 p-4">
+        <div class="max-w-sm w-full bg-slate-900/95 border-2 border-yellow-400 rounded-3xl p-6 text-center shadow-[0_0_50px_rgba(250,204,21,0.5)] animate-pop">
+            <div id="win-badge" class="inline-block bg-yellow-400/20 border border-yellow-400 text-yellow-300 text-xs font-bold px-3 py-1 rounded-full mb-2">
+                🎉 PRIZE GET! 🎉
+            </div>
+            <div id="win-emoji" class="text-7xl my-3 drop-shadow-lg">🐰</div>
+            <h2 id="win-name" class="font-arcade text-3xl text-white mb-1">핑크 토끼</h2>
+            <p id="win-reward" class="font-arcade text-xl text-cyan-300 mb-3">+100 PTS</p>
+            <p id="win-new-unlock" class="hidden text-xs font-bold text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 rounded-xl py-1.5 px-3 mb-4">
+                ✨ 새로운 인형이 도감에 등록되었습니다!
+            </p>
+            <button id="btn-win-continue" class="arcade-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 font-arcade text-xl text-slate-950 shadow-[0_5px_0_#065f46]">
+                계속 플레이하기 (ENTER)
+            </button>
+        </div>
+    </div>
+
+    <!-- 코인 소진 팝업 -->
+    <div id="gameover-popup" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-40 p-4">
+        <div class="max-w-sm w-full bg-slate-900/95 border-2 border-rose-500 rounded-3xl p-6 text-center shadow-[0_0_50px_rgba(244,63,94,0.45)] animate-pop">
+            <div class="text-5xl mb-2">🪙</div>
+            <h2 class="font-arcade text-3xl text-rose-400 mb-2">코인이 모두 소진되었습니다!</h2>
+            <p class="text-slate-300 text-sm mb-4">
+                최종 점수: <span id="gameover-score" class="font-arcade text-xl text-cyan-300">0</span>점<br>
+                수집한 인형 종류: <span id="gameover-dex" class="font-arcade text-xl text-emerald-300">0 / 6</span>종
+            </p>
+            <div class="flex flex-col gap-2.5">
+                <button id="btn-gameover-refill" class="arcade-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 font-arcade text-xl text-slate-950 shadow-[0_5px_0_#b45309]">
+                    🪙 무료 코인 +3 이어하기 (F / ENTER)
+                </button>
+                <button id="btn-gameover-restart" class="arcade-btn w-full py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-arcade text-base text-white">
+                    🔄 처음부터 새로 시작 (R)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 인형 컬렉션 도감 모달 -->
+    <div id="collection-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-40 p-4">
+        <div class="max-w-2xl w-full bg-slate-900/95 border-2 border-pink-500/80 rounded-3xl p-5 md:p-7 shadow-[0_0_50px_rgba(236,72,153,0.4)] animate-pop max-h-[88vh] flex flex-col">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div>
+                    <h2 class="font-arcade text-2xl md:text-3xl text-white neon-pink">🧸 인형 컬렉션 도감</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">도감이 열려 있는 동안에는 타이머가 일시 정지됩니다.</p>
+                </div>
+                <button id="btn-close-collection" class="arcade-btn bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-xl px-3 py-1.5 text-sm font-bold flex items-center gap-1.5">
+                    <span>닫기</span>
+                    <span class="kbd-badge">ESC</span>
+                </button>
+            </div>
+            <div id="collection-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3 overflow-y-auto py-4 pr-1">
+                <!-- JS로 동적 생성 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. Web Audio API 프로시저럴 사운드 & 아케이드 BGM 엔진
+         * ============================================================================
+         */
+        class ArcadeSoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.bgmTimer = null;
+                this.bgmStep = 0;
+                this.lastMotorTime = 0;
+                // 경쾌한 칩튠 멜로디 (주파수 Hz)
+                this.melody = [
+                    523.25, 659.25, 783.99, 1046.50,
+                    783.99, 659.25, 587.33, 698.46,
+                    880.00, 783.99, 659.25, 523.25,
+                    587.33, 659.25, 523.25, 0
+                ];
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                this.startBGM();
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            playTone(freq, type = 'sine', duration = 0.15, delay = 0, gainVal = 0.15, endFreq = null) {
+                if (this.muted || !this.ctx || freq <= 0) return;
+                const now = this.ctx.currentTime + delay;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                if (endFreq) {
+                    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+                }
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + duration + 0.02);
+            }
+
+            // 코인 투입음 ("띠링~!")
+            playCoin() {
+                this.init();
+                this.playTone(987.77, 'sine', 0.1, 0, 0.22);
+                this.playTone(1318.51, 'sine', 0.35, 0.08, 0.24);
+            }
+
+            // 크레인 모터 구동음
+            playMotorTick() {
+                if (this.muted || !this.ctx) return;
+                const now = performance.now();
+                if (now - this.lastMotorTime < 90) return;
+                this.lastMotorTime = now;
+                this.playTone(135 + Math.random() * 20, 'triangle', 0.07, 0, 0.05);
+            }
+
+            // 집게 하강 휘슬음
+            playDrop() {
+                this.playTone(620, 'sine', 0.45, 0, 0.15, 210);
+            }
+
+            // 집게 움켜쥐는 기계음
+            playGrab() {
+                this.playTone(220, 'square', 0.08, 0, 0.14, 140);
+                this.playTone(320, 'triangle', 0.12, 0.07, 0.16, 440);
+            }
+
+            // 상단 레일 충돌 '덜컹' 소리
+            playJolt() {
+                this.playTone(105, 'square', 0.13, 0, 0.22, 50);
+                this.playTone(75, 'sawtooth', 0.15, 0.03, 0.2, 40);
+            }
+
+            // 아크릴 가드 벽 반동음
+            playBounce() {
+                this.playTone(300, 'sine', 0.12, 0, 0.16, 170);
+            }
+
+            // 인형 미끄러짐 효과음
+            playSlip() {
+                this.playTone(520, 'sawtooth', 0.24, 0, 0.15, 140);
+                this.playTone(120, 'triangle', 0.18, 0.2, 0.18, 65);
+            }
+
+            // 카운트다운 5초 이하 경고 비프음
+            playTimerBeep(urgent = false) {
+                this.playTone(urgent ? 1174.66 : 880, 'square', 0.07, 0, 0.12);
+            }
+
+            // 인형 획득 성공 팡파르
+            playWin(isRare = false) {
+                const notes = isRare
+                    ? [523.25, 659.25, 783.99, 1046.50, 1318.51, 1567.98]
+                    : [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((n, idx) => {
+                    this.playTone(n, 'triangle', 0.22, idx * 0.085, 0.22);
+                    this.playTone(n * 0.5, 'sine', 0.22, idx * 0.085, 0.14);
+                });
+            }
+
+            // 헛손질 실패 효과음
+            playMiss() {
+                this.playTone(311.13, 'sawtooth', 0.22, 0, 0.12, 277.18);
+                this.playTone(261.63, 'sawtooth', 0.35, 0.2, 0.12, 196.00);
+            }
+
+            startBGM() {
+                if (this.bgmTimer) return;
+                this.bgmTimer = setInterval(() => {
+                    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+                    const freq = this.melody[this.bgmStep % this.melody.length];
+                    if (freq > 0) {
+                        this.playTone(freq, 'sine', 0.16, 0, 0.032);
+                    }
+                    this.bgmStep++;
+                }, 260);
+            }
+        }
+
+        const sound = new ArcadeSoundEngine();
+
+        /**
+         * ============================================================================
+         * 2. 인형 데이터 & 난이도 설정
+         * ============================================================================
+         */
+        const PLUSH_TYPES = [
+            {
+                id: 'pink_rabbit',
+                name: '핑크 토끼',
+                emoji: '🐰',
+                color: 0xff85b3,
+                accent: 0xffd6e7,
+                score: 100,
+                bonusCoin: 0,
+                weight: 1.0,
+                rare: false,
+                desc: '쫑긋한 긴 귀가 매력적인 가벼운 핑크 토끼 인형입니다.'
+            },
+            {
+                id: 'brown_bear',
+                name: '갈색 곰돌이',
+                emoji: '🐻',
+                color: 0x8d5524,
+                accent: 0xd9a773,
+                score: 150,
+                bonusCoin: 0,
+                weight: 1.15,
+                rare: false,
+                desc: '포근한 갈색 털과 둥근 코를 가진 클래식 곰돌이입니다.'
+            },
+            {
+                id: 'blue_penguin',
+                name: '파란 펭귄',
+                emoji: '🐧',
+                color: 0x2563eb,
+                accent: 0xffffff,
+                score: 200,
+                bonusCoin: 0,
+                weight: 1.25,
+                rare: false,
+                desc: '통통한 배와 노란 부리가 귀여운 남극 꼬마 펭귄입니다.'
+            },
+            {
+                id: 'yellow_chick',
+                name: '노란 병아리',
+                emoji: '🐤',
+                color: 0xfacc15,
+                accent: 0xf97316,
+                score: 250,
+                bonusCoin: 0,
+                weight: 1.35,
+                rare: false,
+                desc: '작고 동그란 체형이라 중심을 정확히 노려야 하는 병아리입니다.'
+            },
+            {
+                id: 'green_dino',
+                name: '초록 공룡',
+                emoji: '🦖',
+                color: 0x16a34a,
+                accent: 0xfacc15,
+                score: 300,
+                bonusCoin: 0,
+                weight: 1.45,
+                rare: false,
+                desc: '노란 등뿔과 꼬리를 가진 묵직한 아기 티라노 공룡입니다.'
+            },
+            {
+                id: 'golden_king_bear',
+                name: '황금 왕관 곰',
+                emoji: '👑',
+                color: 0xffd700,
+                accent: 0xff4500,
+                score: 1000,
+                bonusCoin: 1,
+                weight: 1.85,
+                rare: true,
+                desc: '★전설의 레어 인형★ 순금 왕관을 쓴 초중량 곰! 획득 시 1,000점과 보너스 코인 +1개를 획득합니다!'
+            }
+        ];
+
+        const DIFFICULTY_PRESETS = {
+            NORMAL: {
+                key: 'NORMAL',
+                label: '일반 모드',
+                icon: '😊',
+                turnTime: 25.0,
+                maxMoveSpeed: 6.4,
+                accel: 34.0,
+                friction: 14.0,
+                maxGrabRadius: 0.92,
+                sweetSpotRadius: 0.44,
+                weightPenaltyFactor: 0.16,
+                topSlipChance: 0.25,
+                chuteGuardHeight: 1.15
+            },
+            HARDCORE: {
+                key: 'HARDCORE',
+                label: '하드코어',
+                icon: '🔥',
+                turnTime: 15.0,
+                maxMoveSpeed: 7.5,
+                accel: 28.0,
+                friction: 9.0,
+                maxGrabRadius: 0.64,
+                sweetSpotRadius: 0.25,
+                weightPenaltyFactor: 0.30,
+                topSlipChance: 0.72,
+                chuteGuardHeight: 2.05
+            }
+        };
+
+        /**
+         * ============================================================================
+         * 3. 전역 게임 상태
+         * ============================================================================
+         */
+        const GAME_BOUNDS = {
+            railY: 9.2,
+            dropSpeed: 6.2,
+            liftSpeed: 4.4,
+            chuteX: -3.2,
+            chuteZ: 3.2,
+            minX: -3.8,
+            maxX: 3.8,
+            minZ: -3.8,
+            maxZ: 3.8
+        };
+
+        const state = {
+            difficulty: 'NORMAL',
+            phase: 'TITLE', // TITLE, IDLE, MOVING, DROPPING, GRABBING, LIFTING, RETURNING, RELEASING, WIN_POPUP, GAMEOVER
+            coins: 5,
+            score: 0,
+            timeLeft: 25.0,
+            lastBeepSec: 6,
+            collectedCounts: {},
+            isCollectionOpen: false,
+            cameraMode: 0,
+            keys: {},
+            touchDir: { up: false, down: false, left: false, right: false },
+            cranePos: new THREE.Vector3(0, 8.2, 0),
+            craneVel: new THREE.Vector3(0, 0, 0),
+            clawOpenAngle: 0.55,
+            targetClawAngle: 0.55,
+            grabbedPlush: null,
+            gripSecurity: 0,
+            willSlipMidAir: false,
+            willSlipAtTop: false,
+            slipTriggered: false,
+            slipHeight: 0,
+            joltTimer: 0,
+            plushies: [],
+            confetti: []
+        };
+
+        PLUSH_TYPES.forEach(t => state.collectedCounts[t.id] = 0);
+
+        function getDiffConfig() {
+            return DIFFICULTY_PRESETS[state.difficulty];
+        }
+
+        /**
+         * ============================================================================
+         * 4. Three.js 씬, 카메라, 조명 및 3D 아케이드 캐비닛 구축
+         * ============================================================================
+         */
+        const canvas = document.getElementById('game-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x090d1f);
+        scene.fog = new THREE.FogExp2(0x090d1f, 0.022);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 120);
+
+        const CAMERA_VIEWS = [
+            { name: '정면 뷰', pos: new THREE.Vector3(0, 7.6, 15.8), target: new THREE.Vector3(0, 3.6, 0) },
+            { name: '쿼터 뷰', pos: new THREE.Vector3(10.8, 10.2, 12.8), target: new THREE.Vector3(-0.3, 3.2, 0) },
+            { name: '탑 뷰', pos: new THREE.Vector3(0, 17.8, 2.2), target: new THREE.Vector3(0, 1.0, 0.2) }
+        ];
+        const currentCamPos = CAMERA_VIEWS[0].pos.clone();
+        const currentCamTarget = CAMERA_VIEWS[0].target.clone();
+        camera.position.copy(currentCamPos);
+        camera.lookAt(currentCamTarget);
+
+        // 조명 구성
+        const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.65);
+        scene.add(ambientLight);
+
+        const topSpotLight = new THREE.SpotLight(0xffffff, 1.5);
+        topSpotLight.position.set(1.5, 16, 4.5);
+        topSpotLight.angle = Math.PI / 3.2;
+        topSpotLight.penumbra = 0.45;
+        topSpotLight.castShadow = true;
+        topSpotLight.shadow.mapSize.width = 1024;
+        topSpotLight.shadow.mapSize.height = 1024;
+        scene.add(topSpotLight);
+
+        const pinkNeonLight = new THREE.PointLight(0xff2a85, 1.3, 22);
+        pinkNeonLight.position.set(-5.2, 7.5, 5.2);
+        scene.add(pinkNeonLight);
+
+        const cyanNeonLight = new THREE.PointLight(0x00f3ff, 1.3, 22);
+        cyanNeonLight.position.set(5.2, 7.5, -5.2);
+        scene.add(cyanNeonLight);
+
+        // 오락실 배경 타일 바닥
+        const roomFloorGeo = new THREE.PlaneGeometry(80, 80);
+        const roomFloorMat = new THREE.MeshStandardMaterial({ color: 0x0b1024, roughness: 0.7, metalness: 0.2 });
+        const roomFloor = new THREE.Mesh(roomFloorGeo, roomFloorMat);
+        roomFloor.rotation.x = -Math.PI / 2;
+        roomFloor.position.y = -3.8;
+        scene.add(roomFloor);
+
+        const gridHelper = new THREE.GridHelper(60, 30, 0x1e293b, 0x111827);
+        gridHelper.position.y = -3.79;
+        scene.add(gridHelper);
+
+        // 캐비닛 본체 그룹
+        const cabinetGroup = new THREE.Group();
+        scene.add(cabinetGroup);
+
+        // 1) 하단 캐비닛 받침대
+        const baseMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(10.6, 3.8, 10.6),
+            new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.35, metalness: 0.4 })
+        );
+        baseMesh.position.y = -1.9;
+        baseMesh.receiveShadow = true;
+        cabinetGroup.add(baseMesh);
+
+        // 2) 플레이 바닥판 (체커 무늬 캔버스 텍스처)
+        const floorCanvas = document.createElement('canvas');
+        floorCanvas.width = 256;
+        floorCanvas.height = 256;
+        const fCtx = floorCanvas.getContext('2d');
+        fCtx.fillStyle = '#1e293b';
+        fCtx.fillRect(0, 0, 256, 256);
+        fCtx.fillStyle = '#334155';
+        fCtx.fillRect(0, 0, 128, 128);
+        fCtx.fillRect(128, 128, 128, 128);
+        const floorTex = new THREE.CanvasTexture(floorCanvas);
+        floorTex.wrapS = THREE.RepeatWrapping;
+        floorTex.wrapT = THREE.RepeatWrapping;
+        floorTex.repeat.set(5, 5);
+
+        const playFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(9.8, 0.2, 9.8),
+            new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.5 })
+        );
+        playFloor.position.y = -0.05;
+        playFloor.receiveShadow = true;
+        cabinetGroup.add(playFloor);
+
+        // 3) 좌측 앞 경품 출구 (슈트) & 동적 높이 아크릴 가드
+        const chuteGroup = new THREE.Group();
+        chuteGroup.position.set(GAME_BOUNDS.chuteX, 0.02, GAME_BOUNDS.chuteZ);
+        cabinetGroup.add(chuteGroup);
+
+        const chuteHole = new THREE.Mesh(
+            new THREE.BoxGeometry(2.75, 0.14, 2.75),
+            new THREE.MeshBasicMaterial({ color: 0x020617 })
+        );
+        chuteGroup.add(chuteHole);
+
+        const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff });
+        const neonPinkMat = new THREE.MeshBasicMaterial({ color: 0xff2a85 });
+        const neonGoldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+        const chuteFrame = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.12, 2.9), neonCyanMat);
+        chuteFrame.position.y = 0.01;
+        chuteGroup.add(chuteFrame);
+
+        // 출구 아크릴 보호턱 (난이도에 따라 높이 조절)
+        const guardMat = new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.45,
+            roughness: 0.1
+        });
+        const guardBack = new THREE.Mesh(new THREE.BoxGeometry(2.85, 1, 0.15), guardMat);
+        const guardRight = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1, 2.85), guardMat);
+        const guardEdgeBack = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.08, 0.17), neonPinkMat);
+        const guardEdgeRight = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.08, 2.88), neonPinkMat);
+        chuteGroup.add(guardBack, guardRight, guardEdgeBack, guardEdgeRight);
+
+        function syncChuteGuardHeight() {
+            const h = getDiffConfig().chuteGuardHeight;
+            guardBack.scale.set(1, h, 1);
+            guardBack.position.set(0, h / 2, -1.36);
+            guardRight.scale.set(1, h, 1);
+            guardRight.position.set(1.36, h / 2, 0);
+            guardEdgeBack.position.set(0, h, -1.36);
+            guardEdgeRight.position.set(1.36, h, 0);
+        }
+        syncChuteGuardHeight();
+
+        // 4) 모서리 4개 기둥 & 상단 캐노피 간판
+        const pillarPositions = [
+            [-5.05, 5.0, -5.05],
+            [5.05, 5.0, -5.05],
+            [-5.05, 5.0, 5.05],
+            [5.05, 5.0, 5.05]
+        ];
+        pillarPositions.forEach(([px, py, pz], idx) => {
+            const pillar = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 10.2, 0.42),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.6, roughness: 0.25 })
+            );
+            pillar.position.set(px, py, pz);
+            cabinetGroup.add(pillar);
+
+            const strip = new THREE.Mesh(
+                new THREE.BoxGeometry(0.12, 10.0, 0.12),
+                idx % 2 === 0 ? neonPinkMat : neonCyanMat
+            );
+            strip.position.set(px * 0.96, py, pz * 0.96);
+            cabinetGroup.add(strip);
+        });
+
+        // 투명 유리 부스 벽면
+        const glassMat = new THREE.MeshPhysicalMaterial({
+            color: 0xe0f2fe,
+            transparent: true,
+            opacity: 0.12,
+            roughness: 0.05,
+            depthWrite: false
+        });
+        const glassBack = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 9.8), glassMat);
+        glassBack.position.set(0, 5.0, -4.95);
+        cabinetGroup.add(glassBack);
+
+        const glassLeft = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 9.8), glassMat);
+        glassLeft.rotation.y = Math.PI / 2;
+        glassLeft.position.set(-4.95, 5.0, 0);
+        cabinetGroup.add(glassLeft);
+
+        const glassRight = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 9.8), glassMat);
+        glassRight.rotation.y = -Math.PI / 2;
+        glassRight.position.set(4.95, 5.0, 0);
+        cabinetGroup.add(glassRight);
+
+        // 상단 지붕 및 "SUPER CLAW 3D" 간판 (Marquee)
+        const roofBox = new THREE.Mesh(
+            new THREE.BoxGeometry(10.8, 1.3, 10.8),
+            new THREE.MeshStandardMaterial({ color: 0x1e1b4b, metalness: 0.5, roughness: 0.3 })
+        );
+        roofBox.position.y = 10.65;
+        cabinetGroup.add(roofBox);
+
+        const marqueeCanvas = document.createElement('canvas');
+        marqueeCanvas.width = 1024;
+        marqueeCanvas.height = 256;
+        const mCtx = marqueeCanvas.getContext('2d');
+        const grad = mCtx.createLinearGradient(0, 0, 1024, 0);
+        grad.addColorStop(0, '#be185d');
+        grad.addColorStop(0.5, '#7e22ce');
+        grad.addColorStop(1, '#0284c7');
+        mCtx.fillStyle = grad;
+        mCtx.fillRect(0, 0, 1024, 256);
+        mCtx.strokeStyle = '#fde047';
+        mCtx.lineWidth = 14;
+        mCtx.strokeRect(12, 12, 1000, 232);
+        mCtx.fillStyle = '#ffffff';
+        mCtx.font = '900 92px sans-serif';
+        mCtx.textAlign = 'center';
+        mCtx.textBaseline = 'middle';
+        mCtx.shadowColor = '#ff2a85';
+        mCtx.shadowBlur = 24;
+        mCtx.fillText('★ SUPER CLAW 3D ★', 512, 132);
+
+        const marqueeTex = new THREE.CanvasTexture(marqueeCanvas);
+        const marqueeSign = new THREE.Mesh(
+            new THREE.PlaneGeometry(9.4, 1.15),
+            new THREE.MeshBasicMaterial({ map: marqueeTex })
+        );
+        marqueeSign.position.set(0, 10.65, 5.42);
+        cabinetGroup.add(marqueeSign);
+
+        /**
+         * ============================================================================
+         * 5. 상단 레일 갠트리, 3발 관절 집게 & 듀얼 레이저 조준 링
+         * ============================================================================
+         */
+        const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 });
+
+        const sideRailLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 9.2, 12), railMat);
+        sideRailLeft.rotation.x = Math.PI / 2;
+        sideRailLeft.position.set(-4.3, GAME_BOUNDS.railY, 0);
+        scene.add(sideRailLeft);
+
+        const sideRailRight = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 9.2, 12), railMat);
+        sideRailRight.rotation.x = Math.PI / 2;
+        sideRailRight.position.set(4.3, GAME_BOUNDS.railY, 0);
+        scene.add(sideRailRight);
+
+        const crossRail = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 8.8, 12), railMat);
+        crossRail.rotation.z = Math.PI / 2;
+        crossRail.position.set(0, GAME_BOUNDS.railY, 0);
+        scene.add(crossRail);
+
+        // 트롤리 & 강철 케이블
+        const trolleyMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.95, 0.55, 0.95),
+            new THREE.MeshStandardMaterial({ color: 0xf43f5e, metalness: 0.5, roughness: 0.25 })
+        );
+        trolleyMesh.position.set(0, GAME_BOUNDS.railY, 0);
+        scene.add(trolleyMesh);
+
+        const cableMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.045, 0.045, 1, 8),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 })
+        );
+        scene.add(cableMesh);
+
+        // 3발 집게 어셈블리
+        const clawGroup = new THREE.Group();
+        scene.add(clawGroup);
+
+        const clawHub = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.42, 0.48, 16),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.65, roughness: 0.25 })
+        );
+        clawGroup.add(clawHub);
+
+        const clawFingers = [];
+        const fingerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.85, roughness: 0.18 });
+        const tipMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.35 });
+
+        for (let i = 0; i < 3; i++) {
+            const angle = (i * Math.PI * 2) / 3;
+            const armRoot = new THREE.Group();
+            armRoot.rotation.y = angle;
+            clawGroup.add(armRoot);
+
+            const pivot = new THREE.Group();
+            pivot.position.set(0.3, -0.16, 0);
+            armRoot.add(pivot);
+
+            const upperArm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.72, 0.15), fingerMat);
+            upperArm.position.set(0.18, -0.32, 0);
+            upperArm.rotation.z = 0.42;
+            pivot.add(upperArm);
+
+            const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.68, 0.13), fingerMat);
+            lowerArm.position.set(0.18, -0.88, 0);
+            lowerArm.rotation.z = -0.38;
+            pivot.add(lowerArm);
+
+            const rubberTip = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), tipMat);
+            rubberTip.position.set(0.04, -1.18, 0);
+            pivot.add(rubberTip);
+
+            clawFingers.push(pivot);
+        }
+
+        // 바닥 레이저 조준 링 (외곽 링 + 스윗스팟 코어 + 수직 빔)
+        const laserGroup = new THREE.Group();
+        scene.add(laserGroup);
+
+        const laserOuterMat = new THREE.MeshBasicMaterial({ color: 0xff2a55, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+        const laserOuterRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.92, 36), laserOuterMat);
+        laserOuterRing.rotation.x = -Math.PI / 2;
+        laserGroup.add(laserOuterRing);
+
+        const laserCoreMat = new THREE.MeshBasicMaterial({ color: 0x00f3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+        const laserCoreRing = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 32), laserCoreMat);
+        laserCoreRing.rotation.x = -Math.PI / 2;
+        laserGroup.add(laserCoreRing);
+
+        const laserDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+        const laserCenterDot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), laserDotMat);
+        laserCenterDot.rotation.x = -Math.PI / 2;
+        laserGroup.add(laserCenterDot);
+
+        const laserBeamMat = new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.35 });
+        const laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), laserBeamMat);
+        scene.add(laserBeam);
+
+        function updateLaserSightScaleAndLock(isLockedOn) {
+            const cfg = getDiffConfig();
+            const outerScale = cfg.maxGrabRadius / 0.92;
+            const coreScale = cfg.sweetSpotRadius / 0.44;
+            laserOuterRing.scale.set(outerScale, outerScale, 1);
+            laserCoreRing.scale.set(coreScale, coreScale, 1);
+
+            if (isLockedOn) {
+                // 정중앙 락온 시 밝은 에메랄드 그린으로 변경!
+                laserOuterMat.color.setHex(0x10b981);
+                laserCoreMat.color.setHex(0x34d399);
+                laserDotMat.color.setHex(0xa7f3d0);
+                laserBeamMat.color.setHex(0x10b981);
+            } else {
+                laserOuterMat.color.setHex(0xff2a55);
+                laserCoreMat.color.setHex(0x00f3ff);
+                laserDotMat.color.setHex(0xffffff);
+                laserBeamMat.color.setHex(0xff2a55);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 6. 6종 3D 캐릭터 인형 생성기 & 자연스러운 적층 스폰
+         * ============================================================================
+         */
+        function createPlushMesh(typeData) {
+            const group = new THREE.Group();
+            const mainMat = new THREE.MeshStandardMaterial({
+                color: typeData.color,
+                roughness: typeData.rare ? 0.22 : 0.65,
+                metalness: typeData.rare ? 0.72 : 0.05
+            });
+            const accentMat = new THREE.MeshStandardMaterial({ color: typeData.accent, roughness: 0.6 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+
+            // 몸통
+            const body = new THREE.Mesh(new THREE.SphereGeometry(0.56, 20, 20), mainMat);
+            body.scale.set(1, 0.92, 0.95);
+            body.position.y = 0.52;
+            body.castShadow = true;
+            body.receiveShadow = true;
+            group.add(body);
+
+            // 배 무늬
+            const belly = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 16), accentMat);
+            belly.position.set(0, 0.5, 0.36);
+            group.add(belly);
+
+            // 머리
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 20), mainMat);
+            head.position.y = 1.24;
+            head.castShadow = true;
+            group.add(head);
+
+            // 양쪽 눈
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), eyeMat);
+            eyeL.position.set(-0.16, 1.3, 0.39);
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), eyeMat);
+            eyeR.position.set(0.16, 1.3, 0.39);
+            group.add(eyeL, eyeR);
+
+            // 팔 & 다리
+            const limbGeo = new THREE.SphereGeometry(0.18, 12, 12);
+            const armL = new THREE.Mesh(limbGeo, mainMat);
+            armL.position.set(-0.56, 0.68, 0.12);
+            const armR = new THREE.Mesh(limbGeo, mainMat);
+            armR.position.set(0.56, 0.68, 0.12);
+            const legL = new THREE.Mesh(limbGeo, mainMat);
+            legL.position.set(-0.27, 0.16, 0.3);
+            const legR = new THREE.Mesh(limbGeo, mainMat);
+            legR.position.set(0.27, 0.16, 0.3);
+            group.add(armL, armR, legL, legR);
+
+            // 캐릭터별 개성 디테일
+            if (typeData.id === 'pink_rabbit') {
+                const earGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.68, 12);
+                const earL = new THREE.Mesh(earGeo, mainMat);
+                earL.position.set(-0.18, 1.85, 0);
+                earL.rotation.z = 0.12;
+                const earR = new THREE.Mesh(earGeo, mainMat);
+                earR.position.set(0.18, 1.85, 0);
+                earR.rotation.z = -0.12;
+                const nose = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+                nose.position.set(0, 1.22, 0.45);
+                group.add(earL, earR, nose);
+            } else if (typeData.id === 'brown_bear' || typeData.id === 'golden_king_bear') {
+                const earGeo = new THREE.SphereGeometry(0.16, 12, 12);
+                const earL = new THREE.Mesh(earGeo, mainMat);
+                earL.position.set(-0.34, 1.62, 0);
+                const earR = new THREE.Mesh(earGeo, mainMat);
+                earR.position.set(0.34, 1.62, 0);
+                const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), accentMat);
+                muzzle.position.set(0, 1.18, 0.4);
+                group.add(earL, earR, muzzle);
+
+                if (typeData.rare) {
+                    // 황금 왕관 곰 왕관 장식
+                    const crown = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.26, 0.2, 0.26, 8),
+                        new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.9, roughness: 0.1 })
+                    );
+                    crown.position.set(0, 1.78, 0);
+                    const gem = new THREE.Mesh(
+                        new THREE.OctahedronGeometry(0.08),
+                        new THREE.MeshBasicMaterial({ color: 0xff1e42 })
+                    );
+                    gem.position.set(0, 1.8, 0.24);
+                    group.add(crown, gem);
+                }
+            } else if (typeData.id === 'blue_penguin') {
+                const beak = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.12, 0.26, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+                );
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 1.2, 0.52);
+                group.add(beak);
+            } else if (typeData.id === 'yellow_chick') {
+                const beak = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, 10), accentMat);
+                beak.rotation.x = Math.PI / 2;
+                beak.position.set(0, 1.21, 0.5);
+                const crest = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), accentMat);
+                crest.position.set(0, 1.72, 0);
+                group.add(beak, crest);
+            } else if (typeData.id === 'green_dino') {
+                const spikeGeo = new THREE.ConeGeometry(0.1, 0.24, 6);
+                for (let s = 0; s < 3; s++) {
+                    const spike = new THREE.Mesh(spikeGeo, accentMat);
+                    spike.position.set(0, 1.45 - s * 0.35, -0.45 - s * 0.08);
+                    spike.rotation.x = -0.8;
+                    group.add(spike);
+                }
+                const tail = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.65, 10), mainMat);
+                tail.position.set(0, 0.35, -0.68);
+                tail.rotation.x = -1.15;
+                group.add(tail);
+            }
+
+            return group;
+        }
+
+        function spawnAllPlushies() {
+            state.plushies.forEach(p => scene.remove(p.mesh));
+            state.plushies = [];
+
+            // 총 15마리 스폰 (일반 13 + 황금 왕관 곰 2)
+            const queue = [
+                PLUSH_TYPES[0], PLUSH_TYPES[0], PLUSH_TYPES[0],
+                PLUSH_TYPES[1], PLUSH_TYPES[1], PLUSH_TYPES[1],
+                PLUSH_TYPES[2], PLUSH_TYPES[2], PLUSH_TYPES[2],
+                PLUSH_TYPES[3], PLUSH_TYPES[3],
+                PLUSH_TYPES[4], PLUSH_TYPES[4],
+                PLUSH_TYPES[5], PLUSH_TYPES[5]
+            ];
+
+            queue.forEach((typeData, idx) => {
+                let x, z, valid;
+                let tries = 0;
+                const allowStack = idx >= 9;
+
+                do {
+                    valid = true;
+                    x = (Math.random() - 0.5) * 7.2;
+                    z = (Math.random() - 0.5) * 7.2;
+
+                    // 좌측 앞 출구(슈트) 구역 회피
+                    if (x < -1.1 && z > 1.1) valid = false;
+
+                    const minDist = allowStack ? 0.68 : 1.32;
+                    for (const other of state.plushies) {
+                        if (Math.hypot(other.mesh.position.x - x, other.mesh.position.z - z) < minDist) {
+                            valid = false;
+                            break;
+                        }
+                    }
+                    tries++;
+                } while (!valid && tries < 70);
+
+                // 자연스러운 2~3단 적층 높이 계산
+                let stackY = 0;
+                for (const other of state.plushies) {
+                    if (Math.hypot(other.mesh.position.x - x, other.mesh.position.z - z) < 1.15) {
+                        stackY = Math.max(stackY, other.baseY + 0.82);
+                    }
+                }
+                stackY = Math.min(stackY, 1.5);
+
+                const mesh = createPlushMesh(typeData);
+                mesh.position.set(x, stackY, z);
+                mesh.rotation.y = Math.random() * Math.PI * 2;
+                if (stackY > 0) {
+                    mesh.rotation.z = (Math.random() - 0.5) * 0.3;
+                    mesh.rotation.x = (Math.random() - 0.5) * 0.3;
+                }
+                scene.add(mesh);
+
+                state.plushies.push({
+                    uid: idx + '_' + Math.random().toString(36).slice(2, 7),
+                    type: typeData,
+                    mesh,
+                    baseY: stackY,
+                    velocity: new THREE.Vector3(),
+                    falling: false,
+                    collected: false
+                });
+            });
+        }
+
+        // 3D 축하 색종이 파티클 버스트
+        function spawnConfettiBurst(origin) {
+            const colors = [0xff2a85, 0x00f3ff, 0xfacc15, 0x34d399, 0xa855f7];
+            const geo = new THREE.PlaneGeometry(0.18, 0.18);
+            for (let i = 0; i < 48; i++) {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: colors[i % colors.length],
+                    side: THREE.DoubleSide
+                });
+                const p = new THREE.Mesh(geo, mat);
+                p.position.copy(origin);
+                p.position.y += 1.2;
+                scene.add(p);
+                state.confetti.push({
+                    mesh: p,
+                    vel: new THREE.Vector3(
+                        (Math.random() - 0.5) * 6.5,
+                        3.5 + Math.random() * 5.0,
+                        (Math.random() - 0.5) * 6.5
+                    ),
+                    rotSpeed: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+                    life: 1.8
+                });
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 7. UI 업데이트 및 난이도/도감/시점 컨트롤
+         * ============================================================================
+         */
+        function updateStatusBanner(msg) {
+            const deskEl = document.getElementById('status-text');
+            const mobEl = document.getElementById('status-text-mobile');
+            if (deskEl) deskEl.textContent = msg;
+            if (mobEl) mobEl.textContent = msg;
+        }
+
+        function updateHUD() {
+            document.getElementById('hud-coins').textContent = state.coins;
+            document.getElementById('hud-score').textContent = state.score.toLocaleString();
+
+            const unlocked = PLUSH_TYPES.filter(t => state.collectedCounts[t.id] > 0).length;
+            document.getElementById('hud-dex').textContent = `${unlocked} / ${PLUSH_TYPES.length}`;
+
+            // 코인이 0개이면 무료 충전 배너 표시
+            const refillBox = document.getElementById('refill-container');
+            if (state.coins <= 0) {
+                refillBox.classList.remove('hidden');
+            } else {
+                refillBox.classList.add('hidden');
+            }
+
+            // 모바일 우측 액션 버튼 라벨 동기화
+            const mobIcon = document.getElementById('touch-action-icon');
+            const mobLabel = document.getElementById('touch-action-label');
+            if (mobIcon && mobLabel) {
+                if (state.phase === 'MOVING') {
+                    mobIcon.textContent = '🕹️';
+                    mobLabel.textContent = '집게내리기';
+                } else {
+                    mobIcon.textContent = '🪙';
+                    mobLabel.textContent = '코인투입';
+                }
+            }
+
+            updateTimerHUD();
+        }
+
+        function updateTimerHUD() {
+            const timerEl = document.getElementById('hud-timer');
+            if (!timerEl) return;
+            timerEl.textContent = Math.max(0, state.timeLeft).toFixed(1);
+            if (state.phase === 'MOVING' && state.timeLeft <= 5.0) {
+                timerEl.classList.add('timer-danger');
+            } else {
+                timerEl.classList.remove('timer-danger');
+            }
+        }
+
+        function setDifficulty(modeKey) {
+            if (!DIFFICULTY_PRESETS[modeKey]) return;
+            state.difficulty = modeKey;
+            const cfg = getDiffConfig();
+
+            // 상단 HUD 배지 갱신
+            const btn = document.getElementById('btn-difficulty');
+            const iconEl = document.getElementById('diff-badge-icon');
+            const textEl = document.getElementById('diff-badge-text');
+            iconEl.textContent = cfg.icon;
+            textEl.textContent = cfg.label;
+
+            if (modeKey === 'NORMAL') {
+                btn.className = 'arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-emerald-400/60 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1.5 shadow-lg';
+                textEl.className = 'text-emerald-300';
+            } else {
+                btn.className = 'arcade-btn bg-slate-900/90 hover:bg-slate-800 border border-rose-500/70 rounded-xl px-2.5 py-1.5 text-xs md:text-sm font-bold flex items-center gap-1.5 shadow-lg';
+                textEl.className = 'text-rose-400';
+            }
+
+            // 시작 화면 카드 하이라이트 갱신
+            const normCard = document.getElementById('select-normal');
+            const hardCard = document.getElementById('select-hardcore');
+            if (normCard && hardCard) {
+                if (modeKey === 'NORMAL') {
+                    normCard.className = 'arcade-btn text-left p-3.5 rounded-2xl border-2 border-emerald-400 bg-emerald-950/50 shadow-[0_0_15px_rgba(52,211,153,0.25)]';
+                    hardCard.className = 'arcade-btn text-left p-3.5 rounded-2xl border-2 border-slate-700 bg-slate-950/70 opacity-75 hover:opacity-100';
+                } else {
+                    hardCard.className = 'arcade-btn text-left p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-950/50 shadow-[0_0_15px_rgba(244,63,94,0.3)]';
+                    normCard.className = 'arcade-btn text-left p-3.5 rounded-2xl border-2 border-slate-700 bg-slate-950/70 opacity-75 hover:opacity-100';
+                }
+            }
+
+            syncChuteGuardHeight();
+            if (state.phase === 'TITLE' || state.phase === 'IDLE') {
+                state.timeLeft = cfg.turnTime;
+                updateTimerHUD();
+            }
+            updateStatusBanner(`${cfg.icon} [${cfg.label}] 적용됨! (제한시간 ${cfg.turnTime}초)`);
+        }
+
+        function cycleCamera(dir = 1) {
+            state.cameraMode = (state.cameraMode + dir + CAMERA_VIEWS.length) % CAMERA_VIEWS.length;
+            document.getElementById('camera-label').textContent = CAMERA_VIEWS[state.cameraMode].name;
+            sound.playTone(660, 'sine', 0.08, 0, 0.08);
+        }
+
+        function renderCollectionModal() {
+            const grid = document.getElementById('collection-grid');
+            grid.innerHTML = '';
+            PLUSH_TYPES.forEach(item => {
+                const count = state.collectedCounts[item.id] || 0;
+                const unlocked = count > 0;
+                const card = document.createElement('div');
+                card.className = `rounded-2xl p-4 border transition-all ${
+                    unlocked
+                        ? item.rare
+                            ? 'bg-gradient-to-b from-amber-950/70 to-slate-900 border-yellow-400 shadow-[0_0_20px_rgba(250,204,21,0.25)]'
+                            : 'bg-slate-800/80 border-cyan-400/50'
+                        : 'bg-slate-950/80 border-slate-800 opacity-60'
+                }`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold px-2 py-0.5 rounded-full ${
+                            unlocked ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'
+                        }">
+                            ${unlocked ? `보유 ${count}개` : '미획득'}
+                        </span>
+                        ${item.rare ? '<span class="text-xs font-bold text-yellow-400">★ RARE</span>' : ''}
+                    </div>
+                    <div class="text-5xl text-center my-2 ${unlocked ? '' : 'grayscale brightness-50'}">
+                        ${unlocked ? item.emoji : '❓'}
+                    </div>
+                    <div class="font-arcade text-lg text-center ${unlocked ? 'text-white' : 'text-slate-500'}">
+                        ${unlocked ? item.name : '???'}
+                    </div>
+                    <div class="text-xs text-center font-bold mt-1 ${item.rare ? 'text-amber-400' : 'text-cyan-300'}">
+                        ${item.score}점 ${item.bonusCoin > 0 ? `(+${item.bonusCoin} 코인)` : ''} · 무게 ${item.weight}x
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-2 leading-relaxed">
+                        ${unlocked ? item.desc : '이 인형을 뽑으면 상세 정보가 해금됩니다!'}
+                    </p>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function toggleCollectionModal(forceState = null) {
+            if (state.phase === 'TITLE') return;
+            state.isCollectionOpen = forceState !== null ? forceState : !state.isCollectionOpen;
+            const modal = document.getElementById('collection-modal');
+            if (state.isCollectionOpen) {
+                renderCollectionModal();
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 8. 핵심 게임플레이 로직 (코인 투입, 하강, 악력 판정, 획득, 리필)
+         * ============================================================================
+         */
+        function refillFreeCoins() {
+            sound.playCoin();
+            state.coins += 3;
+            document.getElementById('gameover-popup').classList.add('hidden');
+            updateHUD();
+            if (state.phase === 'GAMEOVER') {
+                state.phase = 'IDLE';
+                insertCoinAndStartTurn();
+            } else {
+                updateStatusBanner('🪙 무료 코인 +3개가 충전되었습니다!');
+            }
+        }
+
+        function insertCoinAndStartTurn() {
+            if (state.coins <= 0) {
+                showGameOver();
+                return;
+            }
+            const cfg = getDiffConfig();
+            sound.playCoin();
+            state.coins -= 1;
+            state.timeLeft = cfg.turnTime;
+            state.lastBeepSec = 6;
+            state.craneVel.set(0, 0, 0);
+            state.phase = 'MOVING';
+            state.targetClawAngle = 0.58;
+            updateHUD();
+            updateStatusBanner(`🕹️ 방향키로 조준 후 SPACE / ENTER로 집게를 내리세요! (${cfg.turnTime}초)`);
+        }
+
+        function triggerClawDrop(isTimeout = false) {
+            if (state.phase !== 'MOVING') return;
+            sound.playDrop();
+            state.phase = 'DROPPING';
+            state.craneVel.set(0, 0, 0);
+            state.targetClawAngle = 0.65;
+            updateHUD();
+            updateStatusBanner(isTimeout ? '⏰ 시간 종료! 현재 위치에서 집게가 하강합니다!' : '⬇️ 집게 하강 중... 두근두근!');
+        }
+
+        // 현재 조준 링 아래에 가장 가까운 인형 탐색
+        function findTargetPlushUnderClaw() {
+            const cfg = getDiffConfig();
+            let bestPlush = null;
+            let bestPriority = -Infinity;
+            let bestDist = Infinity;
+
+            for (const p of state.plushies) {
+                if (p.collected || p.falling) continue;
+                const dist = Math.hypot(p.mesh.position.x - state.cranePos.x, p.mesh.position.z - state.cranePos.z);
+                if (dist <= cfg.maxGrabRadius) {
+                    const priority = (1.0 - dist) + p.mesh.position.y * 0.4;
+                    if (priority > bestPriority) {
+                        bestPriority = priority;
+                        bestPlush = p;
+                        bestDist = dist;
+                    }
+                }
+            }
+            return { plush: bestPlush, dist: bestDist };
+        }
+
+        function evaluateGrab() {
+            const cfg = getDiffConfig();
+            state.phase = 'GRABBING';
+            state.targetClawAngle = 0.08;
+            sound.playGrab();
+
+            const { plush: bestPlush, dist: bestDist } = findTargetPlushUnderClaw();
+
+            if (bestPlush && bestDist <= cfg.maxGrabRadius) {
+                state.grabbedPlush = bestPlush;
+                // 정밀도 (1.0 = 완벽한 정중앙, 0.0 = 외곽 경계)
+                const precision = Math.max(0, 1.0 - bestDist / cfg.maxGrabRadius);
+                const weightPenalty = (bestPlush.type.weight - 1.0) * cfg.weightPenaltyFactor;
+                const effectiveGrip = precision - weightPenalty;
+
+                state.slipTriggered = false;
+                state.willSlipMidAir = false;
+                state.willSlipAtTop = false;
+
+                const isSweetSpot = bestDist <= cfg.sweetSpotRadius;
+
+                if (bestPlush.type.rare) {
+                    // 황금 왕관 곰 판정
+                    if (isSweetSpot && effectiveGrip >= 0.52) {
+                        state.gripSecurity = 1.0;
+                        updateStatusBanner('👑 퍼펙트 락온!! 황금 왕관 곰을 단단히 움켜쥐었습니다!');
+                    } else if (effectiveGrip >= 0.28) {
+                        state.gripSecurity = 0.48;
+                        state.willSlipAtTop = Math.random() < cfg.topSlipChance;
+                        updateStatusBanner('💦 무거운 황금 왕관 곰이 흔들립니다! 상단 충격을 버틸 수 있을까?!');
+                    } else {
+                        state.gripSecurity = 0.2;
+                        state.willSlipMidAir = true;
+                        state.slipHeight = 3.2 + Math.random() * 2.4;
+                        updateStatusBanner('⚠️ 중심이 빗나가 황금 왕관 곰이 미끄러지고 있습니다!');
+                    }
+                } else {
+                    // 일반 인형 판정
+                    if (isSweetSpot || effectiveGrip >= 0.45) {
+                        state.gripSecurity = 1.0;
+                        updateStatusBanner('🎯 정중앙 명중! 안정적으로 인형을 들어올립니다!');
+                    } else if (effectiveGrip >= 0.22) {
+                        state.gripSecurity = 0.52;
+                        state.willSlipAtTop = Math.random() < cfg.topSlipChance;
+                        updateStatusBanner('😬 살짝 가장자리를 잡았습니다! 위에서 흔들리지 말아야 할 텐데...');
+                    } else {
+                        state.gripSecurity = 0.22;
+                        state.willSlipMidAir = true;
+                        state.slipHeight = 3.0 + Math.random() * 2.6;
+                        updateStatusBanner('😱 악력이 약해 인형이 미끄러지고 있습니다!');
+                    }
+                }
+            } else {
+                state.grabbedPlush = null;
+                sound.playMiss();
+                updateStatusBanner('💨 아쉽네요! 조준 링이 인형 중심에서 벗어났습니다.');
+            }
+
+            setTimeout(() => {
+                if (state.phase === 'GRABBING') {
+                    state.phase = 'LIFTING';
+                }
+            }, 380);
+        }
+
+        function handlePlushWon(plush) {
+            if (plush.collected) return;
+            plush.collected = true;
+            scene.remove(plush.mesh);
+
+            const t = plush.type;
+            const prevCount = state.collectedCounts[t.id] || 0;
+            state.collectedCounts[t.id] = prevCount + 1;
+            state.score += t.score;
+            state.coins += t.bonusCoin;
+
+            sound.playWin(t.rare);
+            spawnConfettiBurst(new THREE.Vector3(GAME_BOUNDS.chuteX, 0.5, GAME_BOUNDS.chuteZ));
+            updateHUD();
+
+            // 축하 팝업 표시
+            document.getElementById('win-emoji').textContent = t.emoji;
+            document.getElementById('win-name').textContent = t.name;
+            document.getElementById('win-reward').textContent = `+${t.score.toLocaleString()} PTS${t.bonusCoin > 0 ? ` & 코인 +${t.bonusCoin}!` : ''}`;
+
+            const newUnlockEl = document.getElementById('win-new-unlock');
+            if (prevCount === 0) {
+                newUnlockEl.classList.remove('hidden');
+            } else {
+                newUnlockEl.classList.add('hidden');
+            }
+
+            state.phase = 'WIN_POPUP';
+            document.getElementById('win-popup').classList.remove('hidden');
+            updateStatusBanner(`🎉 축하합니다! [${t.name}] 획득 성공!`);
+
+            // 남은 인형이 3개 이하가 되면 자동 리필
+            const remaining = state.plushies.filter(p => !p.collected).length;
+            if (remaining <= 3) {
+                setTimeout(() => spawnAllPlushies(), 600);
+            }
+        }
+
+        function finishTurn() {
+            state.targetClawAngle = 0.55;
+            if (state.coins <= 0) {
+                showGameOver();
+            } else {
+                state.phase = 'IDLE';
+                updateHUD();
+                updateStatusBanner('🪙 ENTER / SPACE 키를 눌러 다음 코인을 투입하세요!');
+            }
+        }
+
+        function showGameOver() {
+            state.phase = 'GAMEOVER';
+            const unlocked = PLUSH_TYPES.filter(t => state.collectedCounts[t.id] > 0).length;
+            document.getElementById('gameover-score').textContent = state.score.toLocaleString();
+            document.getElementById('gameover-dex').textContent = `${unlocked} / ${PLUSH_TYPES.length}`;
+            document.getElementById('gameover-popup').classList.remove('hidden');
+            updateHUD();
+            updateStatusBanner('🪙 코인 소진! F 또는 ENTER 키로 무료 코인을 충전하세요!');
+        }
+
+        function resetFullGame() {
+            document.getElementById('gameover-popup').classList.add('hidden');
+            document.getElementById('win-popup').classList.add('hidden');
+            toggleCollectionModal(false);
+
+            state.coins = 5;
+            state.score = 0;
+            state.timeLeft = getDiffConfig().turnTime;
+            PLUSH_TYPES.forEach(t => state.collectedCounts[t.id] = 0);
+            state.cranePos.set(0, 8.2, 0);
+            state.craneVel.set(0, 0, 0);
+            state.grabbedPlush = null;
+            state.targetClawAngle = 0.55;
+
+            spawnAllPlushies();
+            updateHUD();
+
+            if (state.phase === 'TITLE') return;
+            state.phase = 'IDLE';
+            insertCoinAndStartTurn();
+        }
+
+        /**
+         * ============================================================================
+         * 9. 키보드 & 버튼 이벤트 바인딩
+         * ============================================================================
+         */
+        function handlePrimaryAction() {
+            sound.init();
+            if (state.isCollectionOpen) {
+                toggleCollectionModal(false);
+                return;
+            }
+            if (state.phase === 'TITLE') {
+                document.getElementById('start-overlay').classList.add('hidden');
+                state.phase = 'IDLE';
+                insertCoinAndStartTurn();
+            } else if (state.phase === 'IDLE') {
+                insertCoinAndStartTurn();
+            } else if (state.phase === 'MOVING') {
+                triggerClawDrop(false);
+            } else if (state.phase === 'WIN_POPUP') {
+                document.getElementById('win-popup').classList.add('hidden');
+                finishTurn();
+            } else if (state.phase === 'GAMEOVER') {
+                refillFreeCoins();
+            }
+        }
+
+        window.addEventListener('keydown', (e) => {
+            const key = e.key;
+            const lower = key.toLowerCase();
+
+            // 방향키 및 스페이스바 브라우저 기본 스크롤 방지
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Tab'].includes(key)) {
+                e.preventDefault();
+            }
+
+            state.keys[key] = true;
+            state.keys[lower] = true;
+
+            if (key === 'Enter' || key === ' ') {
+                handlePrimaryAction();
+            } else if (key === '1') {
+                setDifficulty('NORMAL');
+            } else if (key === '2') {
+                setDifficulty('HARDCORE');
+            } else if (lower === 'c' || lower === 'e' || key === 'ㅊ' || key === 'ㄷ') {
+                cycleCamera(1);
+            } else if (lower === 'q' || key === 'ㅂ') {
+                cycleCamera(-1);
+            } else if (lower === 'i' || key === 'Tab' || key === 'ㅑ') {
+                toggleCollectionModal();
+            } else if (key === 'Escape' && state.isCollectionOpen) {
+                toggleCollectionModal(false);
+            } else if (lower === 'm' || key === 'ㅡ') {
+                const muted = sound.toggleMute();
+                document.getElementById('mute-icon').textContent = muted ? '🔇' : '🔊';
+            } else if (lower === 'r' || key === 'ㄱ') {
+                resetFullGame();
+            } else if (lower === 'f' || key === 'ㄹ') {
+                if (state.coins <= 0 || state.phase === 'GAMEOVER') {
+                    refillFreeCoins();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            state.keys[e.key] = false;
+            state.keys[e.key.toLowerCase()] = false;
+        });
+
+        // UI 버튼 클릭 이벤트
+        document.getElementById('select-normal').addEventListener('click', () => setDifficulty('NORMAL'));
+        document.getElementById('select-hardcore').addEventListener('click', () => setDifficulty('HARDCORE'));
+        document.getElementById('btn-start-game').addEventListener('click', handlePrimaryAction);
+        document.getElementById('btn-win-continue').addEventListener('click', handlePrimaryAction);
+        document.getElementById('btn-gameover-refill').addEventListener('click', refillFreeCoins);
+        document.getElementById('btn-gameover-restart').addEventListener('click', resetFullGame);
+        document.getElementById('btn-refill-coins').addEventListener('click', refillFreeCoins);
+
+        document.getElementById('btn-difficulty').addEventListener('click', () => {
+            setDifficulty(state.difficulty === 'NORMAL' ? 'HARDCORE' : 'NORMAL');
+        });
+        document.getElementById('btn-camera').addEventListener('click', () => cycleCamera(1));
+        document.getElementById('btn-collection').addEventListener('click', () => toggleCollectionModal());
+        document.getElementById('btn-close-collection').addEventListener('click', () => toggleCollectionModal(false));
+        document.getElementById('btn-mute').addEventListener('click', () => {
+            const muted = sound.toggleMute();
+            document.getElementById('mute-icon').textContent = muted ? '🔇' : '🔊';
+        });
+        document.getElementById('btn-reset').addEventListener('click', resetFullGame);
+
+        // 모바일 터치 컨트롤 바인딩
+        function bindTouchDir(btnId, dirKey) {
+            const btn = document.getElementById(btnId);
+            if (!btn) return;
+            const start = (e) => { e.preventDefault(); sound.init(); state.touchDir[dirKey] = true; };
+            const end = (e) => { e.preventDefault(); state.touchDir[dirKey] = false; };
+            btn.addEventListener('touchstart', start, { passive: false });
+            btn.addEventListener('touchend', end, { passive: false });
+            btn.addEventListener('mousedown', start);
+            btn.addEventListener('mouseup', end);
+            btn.addEventListener('mouseleave', end);
+        }
+        bindTouchDir('touch-up', 'up');
+        bindTouchDir('touch-down', 'down');
+        bindTouchDir('touch-left', 'left');
+        bindTouchDir('touch-right', 'right');
+        document.getElementById('touch-action').addEventListener('click', handlePrimaryAction);
+
+        // 반응형 리사이즈 처리
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        /**
+         * ============================================================================
+         * 10. 메인 애니메이션 & 물리 업데이트 루프
+         * ============================================================================
+         */
+        let lastFrameTime = performance.now();
+
+        function updateSimulation(dt) {
+            const cfg = getDiffConfig();
+            const elapsed = performance.now() * 0.003;
+
+            // 카메라 부드러운 전환 보간
+            const targetView = CAMERA_VIEWS[state.cameraMode];
+            currentCamPos.lerp(targetView.pos, Math.min(1, dt * 6.5));
+            currentCamTarget.lerp(targetView.target, Math.min(1, dt * 6.5));
+            camera.position.copy(currentCamPos);
+            camera.lookAt(currentCamTarget);
+
+            // 축하 색종이 파티클 업데이트
+            for (let i = state.confetti.length - 1; i >= 0; i--) {
+                const c = state.confetti[i];
+                c.life -= dt;
+                c.vel.y -= 9.8 * dt;
+                c.mesh.position.addScaledVector(c.vel, dt);
+                c.mesh.rotation.x += c.rotSpeed.x * dt;
+                c.mesh.rotation.y += c.rotSpeed.y * dt;
+                if (c.life <= 0) {
+                    scene.remove(c.mesh);
+                    state.confetti.splice(i, 1);
+                }
+            }
+
+            // 인형 회전 애니메이션 및 중력 낙하 물리
+            const guardX = GAME_BOUNDS.chuteX + 1.36;
+            const guardZ = GAME_BOUNDS.chuteZ - 1.36;
+
+            state.plushies.forEach(p => {
+                if (p.collected) return;
+                if (p.type.rare && p !== state.grabbedPlush && !p.falling) {
+                    p.mesh.rotation.y += dt * 0.9;
+                }
+
+                if (p.falling) {
+                    p.velocity.y -= 20.0 * dt;
+                    p.mesh.position.addScaledVector(p.velocity, dt);
+                    p.mesh.rotation.x += dt * 4.2;
+                    p.mesh.rotation.z += dt * 3.4;
+
+                    // 출구 아크릴 보호턱 충돌 체크
+                    if (p.mesh.position.y < cfg.chuteGuardHeight && p.mesh.position.y > 0) {
+                        if (Math.abs(p.mesh.position.x - guardX) < 0.44 && p.mesh.position.z > guardZ - 0.3) {
+                            p.mesh.position.x = guardX + 0.48;
+                            p.velocity.x = Math.abs(p.velocity.x) * 0.55 + 1.6;
+                            sound.playBounce();
+                            updateStatusBanner('💥 아앗! 인형이 출구 보호턱에 부딪혀 튕겨나갔습니다!');
+                        }
+                        if (Math.abs(p.mesh.position.z - guardZ) < 0.44 && p.mesh.position.x < guardX + 0.3) {
+                            p.mesh.position.z = guardZ - 0.48;
+                            p.velocity.z = -(Math.abs(p.velocity.z) * 0.55 + 1.6);
+                            sound.playBounce();
+                            updateStatusBanner('💥 아앗! 인형이 출구 보호턱에 부딪혀 튕겨나갔습니다!');
+                        }
+                    }
+
+                    const inChuteX = p.mesh.position.x < guardX - 0.15 && p.mesh.position.x > -4.6;
+                    const inChuteZ = p.mesh.position.z > guardZ + 0.15 && p.mesh.position.z < 4.6;
+
+                    if (inChuteX && inChuteZ && p.mesh.position.y <= -0.3) {
+                        p.falling = false;
+                        handlePlushWon(p);
+                    } else if (!inChuteX || !inChuteZ) {
+                        if (p.mesh.position.y <= p.baseY) {
+                            p.mesh.position.y = p.baseY;
+                            p.mesh.rotation.x = 0;
+                            p.mesh.rotation.z = 0;
+                            p.falling = false;
+                            p.velocity.set(0, 0, 0);
+                        }
+                    }
+                }
+            });
+
+            // 도감 모달이 열려 있거나 타이틀 상태면 크레인 진행 일시 정지
+            if (state.isCollectionOpen || state.phase === 'TITLE') {
+                syncCraneVisuals(elapsed);
+                return;
+            }
+
+            // 1) MOVING: 카운트다운 타이머 + 관성 이동
+            if (state.phase === 'MOVING') {
+                state.timeLeft -= dt;
+                if (state.timeLeft <= 5.0 && state.timeLeft > 0) {
+                    const sec = Math.ceil(state.timeLeft);
+                    if (sec < state.lastBeepSec) {
+                        state.lastBeepSec = sec;
+                        sound.playTimerBeep(sec <= 3);
+                    }
+                }
+                if (state.timeLeft <= 0) {
+                    state.timeLeft = 0;
+                    updateTimerHUD();
+                    triggerClawDrop(true);
+                    return;
+                }
+                updateTimerHUD();
+
+                let inX = 0;
+                let inZ = 0;
+                if (state.keys['ArrowLeft'] || state.keys['a'] || state.keys['ㅁ'] || state.touchDir.left) inX -= 1;
+                if (state.keys['ArrowRight'] || state.keys['d'] || state.keys['ㅇ'] || state.touchDir.right) inX += 1;
+                if (state.keys['ArrowUp'] || state.keys['w'] || state.keys['ㅈ'] || state.touchDir.up) inZ -= 1;
+                if (state.keys['ArrowDown'] || state.keys['s'] || state.keys['ㄴ'] || state.touchDir.down) inZ += 1;
+
+                if (inX !== 0 || inZ !== 0) {
+                    const len = Math.hypot(inX, inZ);
+                    inX /= len;
+                    inZ /= len;
+                    state.craneVel.x += inX * cfg.accel * dt;
+                    state.craneVel.z += inZ * cfg.accel * dt;
+
+                    const spd = Math.hypot(state.craneVel.x, state.craneVel.z);
+                    if (spd > cfg.maxMoveSpeed) {
+                        state.craneVel.x = (state.craneVel.x / spd) * cfg.maxMoveSpeed;
+                        state.craneVel.z = (state.craneVel.z / spd) * cfg.maxMoveSpeed;
+                    }
+                    sound.playMotorTick();
+                } else {
+                    const damping = Math.max(0, 1 - cfg.friction * dt);
+                    state.craneVel.x *= damping;
+                    state.craneVel.z *= damping;
+                    if (Math.hypot(state.craneVel.x, state.craneVel.z) < 0.03) {
+                        state.craneVel.set(0, 0, 0);
+                    }
+                }
+
+                state.cranePos.x = THREE.MathUtils.clamp(state.cranePos.x + state.craneVel.x * dt, GAME_BOUNDS.minX, GAME_BOUNDS.maxX);
+                state.cranePos.z = THREE.MathUtils.clamp(state.cranePos.z + state.craneVel.z * dt, GAME_BOUNDS.minZ, GAME_BOUNDS.maxZ);
+            }
+
+            // 2) DROPPING: 집게 하강
+            if (state.phase === 'DROPPING') {
+                state.cranePos.y -= GAME_BOUNDS.dropSpeed * dt;
+                if (state.cranePos.y <= 2.15) {
+                    state.cranePos.y = 2.15;
+                    evaluateGrab();
+                }
+            }
+
+            // 3) LIFTING: 집게 상승 & 상단 레일 충격 반동
+            if (state.phase === 'LIFTING') {
+                state.cranePos.y += GAME_BOUNDS.liftSpeed * dt;
+
+                if (state.grabbedPlush) {
+                    if (state.gripSecurity < 0.8) {
+                        state.targetClawAngle = Math.min(0.32, state.targetClawAngle + dt * 0.13);
+                        const amp = (1.0 - state.gripSecurity) * 0.34;
+                        state.grabbedPlush.mesh.rotation.z = Math.sin(performance.now() * 0.048) * amp;
+                    }
+
+                    if (state.willSlipMidAir && !state.slipTriggered && state.cranePos.y >= state.slipHeight) {
+                        state.slipTriggered = true;
+                        sound.playSlip();
+                        updateStatusBanner('😱 으악!! 집게가 벌어지며 인형이 미끄러졌습니다!!');
+                        state.grabbedPlush.falling = true;
+                        state.grabbedPlush.velocity.set((Math.random() - 0.5) * 1.4, -1.2, (Math.random() - 0.5) * 1.4);
+                        state.grabbedPlush = null;
+                        state.targetClawAngle = 0.48;
+                    }
+                }
+
+                if (state.cranePos.y >= 8.2) {
+                    state.cranePos.y = 8.2;
+                    sound.playJolt();
+                    state.joltTimer = 0.26;
+
+                    if (state.grabbedPlush && state.willSlipAtTop) {
+                        sound.playSlip();
+                        updateStatusBanner('💥 덜컹!! 상단 레일 충격으로 인형이 떨어졌습니다!!');
+                        state.grabbedPlush.falling = true;
+                        state.grabbedPlush.velocity.set((Math.random() - 0.5) * 1.6, -1.5, (Math.random() - 0.5) * 1.6);
+                        state.grabbedPlush = null;
+                        state.targetClawAngle = 0.48;
+                    } else {
+                        updateStatusBanner(state.grabbedPlush ? '🎁 경품 출구로 안전하게 이송 중입니다!' : '🔄 원위치로 복귀 중...');
+                    }
+                    state.phase = 'RETURNING';
+                }
+            }
+
+            // 4) RETURNING: 좌측 앞 경품 출구(슈트)로 복귀
+            if (state.phase === 'RETURNING') {
+                const targetX = GAME_BOUNDS.chuteX;
+                const targetZ = GAME_BOUNDS.chuteZ;
+                const dx = targetX - state.cranePos.x;
+                const dz = targetZ - state.cranePos.z;
+                const dist = Math.hypot(dx, dz);
+
+                if (dist > 0.08) {
+                    const step = Math.min(dist, 5.8 * dt);
+                    state.cranePos.x += (dx / dist) * step;
+                    state.cranePos.z += (dz / dist) * step;
+                    sound.playMotorTick();
+                } else {
+                    state.cranePos.x = targetX;
+                    state.cranePos.z = targetZ;
+                    state.phase = 'RELEASING';
+                    state.targetClawAngle = 0.65;
+
+                    if (state.grabbedPlush) {
+                        state.grabbedPlush.falling = true;
+                        state.grabbedPlush.velocity.set(0, -1.8, 0);
+                        state.grabbedPlush = null;
+                    } else {
+                        setTimeout(() => {
+                            if (state.phase === 'RELEASING') finishTurn();
+                        }, 450);
+                    }
+                }
+            }
+
+            syncCraneVisuals(elapsed);
+        }
+
+        function syncCraneVisuals(elapsed) {
+            let joltOffsetY = 0;
+            if (state.joltTimer > 0) {
+                state.joltTimer = Math.max(0, state.joltTimer - 0.016);
+                joltOffsetY = Math.sin(state.joltTimer * 48) * 0.14;
+            }
+
+            if (state.grabbedPlush) {
+                state.grabbedPlush.mesh.position.set(
+                    state.cranePos.x,
+                    state.cranePos.y - 1.85 + joltOffsetY,
+                    state.cranePos.z
+                );
+            }
+
+            state.clawOpenAngle = THREE.MathUtils.lerp(state.clawOpenAngle, state.targetClawAngle, 0.2);
+            clawFingers.forEach(pivot => {
+                pivot.rotation.z = state.clawOpenAngle - 0.35;
+            });
+
+            clawGroup.position.set(state.cranePos.x, state.cranePos.y + joltOffsetY, state.cranePos.z);
+            crossRail.position.z = state.cranePos.z;
+            trolleyMesh.position.set(state.cranePos.x, GAME_BOUNDS.railY, state.cranePos.z);
+
+            const cableLen = Math.max(0.1, GAME_BOUNDS.railY - (state.cranePos.y + joltOffsetY));
+            cableMesh.scale.set(1, cableLen, 1);
+            cableMesh.position.set(state.cranePos.x, (state.cranePos.y + joltOffsetY) + cableLen / 2, state.cranePos.z);
+
+            // 레이저 조준 링 & 락온 판정
+            const { plush: targetPlush, dist: targetDist } = findTargetPlushUnderClaw();
+            const isSweetLocked = Boolean(targetPlush && targetDist <= getDiffConfig().sweetSpotRadius);
+            updateLaserSightScaleAndLock(isSweetLocked);
+
+            const groundY = targetPlush ? targetPlush.mesh.position.y + 0.06 : 0.07;
+            laserGroup.position.set(state.cranePos.x, groundY, state.cranePos.z);
+
+            const beamHeight = Math.max(0.1, (state.cranePos.y - 1.1) - groundY);
+            laserBeam.scale.set(1, beamHeight, 1);
+            laserBeam.position.set(state.cranePos.x, groundY + beamHeight / 2, state.cranePos.z);
+            laserBeam.visible = state.phase === 'MOVING' || state.phase === 'IDLE';
+            laserGroup.visible = state.phase === 'MOVING' || state.phase === 'IDLE';
+        }
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+            lastFrameTime = now;
+
+            updateSimulation(dt);
+            renderer.render(scene, camera);
+        }
+
+        // 초기 부트스트랩
+        window.onload = function () {
+            setDifficulty('NORMAL');
+            spawnAllPlushies();
+            updateHUD();
+            lastFrameTime = performance.now();
+            requestAnimationFrame(animate);
+        };
+    </script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

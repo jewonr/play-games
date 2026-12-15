@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>로봇 엔지니어의 이중생활 - 나만의 로봇 만들기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+  body { background-color: #12151e; color: #e2e8f0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; overflow: hidden; }
+  header { width: 100%; max-width: 960px; background: #1e2433; padding: 15px 25px; border-bottom: 2px solid #3b82f6; display: flex; justify-content: space-between; align-items: center; }
+  .title { font-size: 20px; font-weight: bold; color: #60a5fa; }
+  .stats { display: flex; gap: 20px; font-size: 15px; font-weight: bold; }
+  .stat-money { color: #fbbf24; }
+  .stat-rank { color: #34d399; }
+  .stat-day { color: #a78bfa; }
+
+  nav { width: 100%; max-width: 960px; display: flex; background: #171c28; border-bottom: 1px solid #2d3748; }
+  .tab { flex: 1; padding: 12px; text-align: center; font-weight: bold; color: #94a3b8; border-right: 1px solid #2d3748; transition: 0.2s; }
+  .tab.active { background: #2563eb; color: #ffffff; }
+  .key-badge { background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px; font-size: 12px; margin-right: 5px; color: #fbbf24; }
+
+  main { width: 100%; max-width: 960px; flex: 1; background: #1a202c; padding: 25px; display: flex; flex-direction: column; justify-content: space-between; position: relative; }
+  .screen { display: none; height: 100%; flex-direction: column; }
+  .screen.active { display: flex; }
+
+  /* 회사 화면 */
+  .office-box { background: #242c3d; border-radius: 12px; padding: 25px; text-align: center; margin-bottom: 20px; border: 1px solid #334155; }
+  .work-sequence { display: flex; justify-content: center; gap: 15px; margin: 25px 0; }
+  .arrow-key { width: 60px; height: 60px; background: #1e293b; border: 2px solid #475569; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: bold; }
+  .arrow-key.done { background: #10b981; border-color: #059669; color: #fff; }
+  .arrow-key.current { border-color: #fbbf24; box-shadow: 0 0 12px rgba(251, 191, 36, 0.5); }
+
+  /* 상점 & 조립 화면 */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; height: 100%; }
+  .panel { background: #242c3d; border-radius: 10px; padding: 15px; border: 1px solid #334155; display: flex; flex-direction: column; }
+  .panel h3 { color: #60a5fa; margin-bottom: 12px; font-size: 16px; border-bottom: 1px solid #334155; padding-bottom: 8px; }
+  .item-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .item-row { padding: 10px 12px; background: #1e2433; border: 1px solid #334155; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .item-row.selected { border-color: #fbbf24; background: #2d3748; }
+  .item-row.owned { border-left: 4px solid #10b981; }
+  .item-row.equipped { border-left: 4px solid #3b82f6; background: #1e3a8a; }
+
+  /* 로봇 미리보기 캔버스 */
+  canvas { background: #0f172a; border-radius: 8px; border: 1px solid #334155; display: block; margin: 0 auto; }
+
+  .spec-bar { margin-top: 12px; font-size: 13px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #1e2433; padding: 10px; border-radius: 6px; }
+  .warning { color: #f87171; font-weight: bold; }
+  .good { color: #34d399; font-weight: bold; }
+
+  footer { width: 100%; max-width: 960px; background: #0f172a; padding: 12px 25px; border-top: 1px solid #334155; font-size: 13px; color: #94a3b8; display: flex; justify-content: space-between; }
+  .msg-log { color: #38bdf8; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">🤖 로봇 엔지니어의 이중생활</div>
+  <div class="stats">
+    <div class="stat-day" id="ui-day">1일차</div>
+    <div class="stat-rank" id="ui-rank">직급: 인턴</div>
+    <div class="stat-money" id="ui-money">자금: 500,000원</div>
+  </div>
+</header>
+
+<nav>
+  <div class="tab active" id="tab-0"><span class="key-badge">1</span>회사 출근 (돈 벌기)</div>
+  <div class="tab" id="tab-1"><span class="key-badge">2</span>부품 상점</div>
+  <div class="tab" id="tab-2"><span class="key-badge">3</span>차고 (로봇 조립)</div>
+  <div class="tab" id="tab-3"><span class="key-badge">4</span>테스트 아레나</div>
+</nav>
+
+<main>
+  <!-- 1. 회사 업무 화면 -->
+  <div class="screen active" id="screen-0">
+    <div class="office-box">
+      <h2 style="color:#fbbf24; margin-bottom:10px;">🏢 미래 테크놀로지 사무실</h2>
+      <p style="color:#cbd5e1; line-height:1.6;">화면에 표시되는 <strong>방향키(↑ ↓ ← →)</strong>를 순서대로 입력해 프로젝트를 완수하세요!<br>업무를 마칠 때마다 월급과 성과급을 받아 로봇 부품을 살 수 있습니다.</p>
+      <div class="work-sequence" id="work-seq"></div>
+      <div style="font-size:15px; color:#94a3b8;" id="work-info">기본급: 300,000원 | 승진까지 남은 업무: 3회</div>
+    </div>
+    <div class="panel" style="flex:1; justify-content:center; align-items:center; text-align:center;">
+      <p style="color:#60a5fa; font-size:16px; margin-bottom:8px;">💡 엔지니어 노트</p>
+      <p style="color:#94a3b8; font-size:14px;">회사에서 승진할수록 더 높은 연봉을 받아 고성능 부품을 살 수 있습니다.<br>모은 돈으로 <strong>[2] 부품 상점</strong>에서 부품을 구매하고 <strong>[3] 차고</strong>에서 조립해보세요!</p>
+    </div>
+  </div>
+
+  <!-- 2. 부품 상점 화면 -->
+  <div class="screen" id="screen-1">
+    <div class="grid-2">
+      <div class="panel">
+        <h3>🛒 로봇 부품 카탈로그 (↑/↓ 이동, Enter 구매)</h3>
+        <div class="item-list" id="shop-list"></div>
+      </div>
+      <div class="panel">
+        <h3>📋 선택한 부품 상세 스펙</h3>
+        <div id="shop-detail" style="line-height:1.8; font-size:14px; color:#cbd5e1;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 차고 (로봇 조립) 화면 -->
+  <div class="screen" id="screen-2">
+    <div class="grid-2">
+      <div class="panel">
+        <h3>🔧 보유 부품 장착 (↑/↓ 이동, Enter 장착, C 색상변경)</h3>
+        <div class="item-list" id="garage-list"></div>
+      </div>
+      <div class="panel" style="align-items:center;">
+        <h3 style="width:100%;">🎨 나만의 커스텀 로봇 설계도</h3>
+        <canvas id="preview-canvas" width="280" height="260"></canvas>
+        <div class="spec-bar" style="width:100%;" id="robot-specs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 테스트 아레나 화면 -->
+  <div class="screen" id="screen-3">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <span style="font-weight:bold; color:#fbbf24;">🎮 조종법: WASD 또는 방향키(이동) / Space(무기 발사) / R(재시작)</span>
+      <span id="arena-score" style="font-weight:bold; color:#34d399;">격파 점수: 0점</span>
+    </div>
+    <canvas id="arena-canvas" width="900" height="420"></canvas>
+  </div>
+</main>
+
+<footer>
+  <div>[1~4] 화면 전환 | [↑↓←→] 선택/조종 | [Enter] 구매/장착 | [Space] 발사</div>
+  <div class="msg-log" id="msg-log">환영합니다! 먼저 회사 업무를 처리해 자금을 모아보세요.</div>
+</footer>
+
+<script>
+// 게임 상태 데이터
+const state = {
+  tab: 0,
+  day: 1,
+  money: 500000,
+  workCount: 0,
+  rankIdx: 0,
+  ranks: [
+    { name: "인턴", pay: 300000, req: 3 },
+    { name: "사원", pay: 500000, req: 7 },
+    { name: "대리", pay: 800000, req: 12 },
+    { name: "과장", pay: 1200000, req: 18 },
+    { name: "수석 엔지니어", pay: 2000000, req: 999 }
+  ],
+  workSeq: [],
+  workStep: 0,
+  shopCursor: 0,
+  garageCursor: 0,
+  colorIdx: 0,
+  colors: ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#e2e8f0"],
+  owned: ["head_basic", "body_basic", "arm_basic", "leg_basic"],
+  equipped: {
+    head: "head_basic",
+    body: "body_basic",
+    arm: "arm_basic",
+    leg: "leg_basic"
+  }
+};
+
+// 부품 데이터베이스
+const PARTS = [
+  // 머리 (AI & 센서)
+  { id: "head_basic", type: "head", name: "기본 웹캠 센서", price: 0, power: 10, weight: 5, speed: 0, attack: 5, creativity: 10, desc: "집에 굴러다니던 웹캠을 개조한 기본 머리 부품입니다." },
+  { id: "head_radar", type: "head", name: "듀얼 레이더 바이저", price: 400000, power: 25, weight: 8, speed: 1, attack: 15, creativity: 30, desc: "목표물을 정밀 조준하여 무기 연사 속도와 정확도를 높입니다." },
+  { id: "head_ai", type: "head", name: "양자 AI 브레인 코어", price: 1200000, power: 50, weight: 10, speed: 2, attack: 35, creativity: 70, desc: "스스로 판단하는 고성능 AI 칩셋. 창의성 점수가 대폭 상승합니다." },
+
+  // 몸통 (동력 & 장갑)
+  { id: "body_basic", type: "body", name: "합판 & 알루미늄 프레임", price: 0, maxPower: 100, maxWeight: 60, weight: 15, speed: 0, attack: 0, creativity: 15, desc: "가볍지만 출력 한계가 낮은 입문자용 몸통입니다." },
+  { id: "body_steel", type: "body", name: "중장갑 티타늄 코어", price: 600000, maxPower: 180, maxWeight: 120, weight: 30, speed: -1, attack: 10, creativity: 35, desc: "무거운 무기와 부품을 지탱할 수 있는 튼튼한 산업용 프레임입니다." },
+  { id: "body_fusion", type: "body", name: "소형 핵융합 리액터 바디", price: 1800000, maxPower: 350, maxWeight: 200, weight: 25, speed: 2, attack: 25, creativity: 80, desc: "무한에 가까운 에너지를 공급하는 최첨단 동력 몸통입니다." },
+
+  // 팔 (무기 & 도구)
+  { id: "arm_basic", type: "arm", name: "고무줄 발사기 암", price: 0, power: 15, weight: 10, speed: 0, attack: 15, creativity: 20, desc: "단발 에너지탄을 발사하는 기본 로봇 팔입니다." },
+  { id: "arm_laser", type: "arm", name: "트윈 플라즈마 캐논", price: 700000, power: 45, weight: 22, speed: 0, attack: 45, creativity: 45, desc: "강력한 이중 레이저를 발사해 장애물을 빠르게 파괴합니다." },
+  { id: "arm_rocket", type: "arm", name: "창의적 3방향 확산포", price: 1500000, power: 80, weight: 35, speed: -1, attack: 85, creativity: 90, desc: "세 방향으로 동시에 에너지 파동을 발사하는 걸작 무기입니다." },
+
+  // 다리 (이동 장치)
+  { id: "leg_basic", type: "leg", name: "2륜 소형 바퀴", price: 0, power: 15, weight: 10, speed: 3, attack: 0, creativity: 10, desc: "평지에서 무난하게 굴러가는 기본 바퀴입니다." },
+  { id: "leg_spider", type: "leg", name: "4족 보행 스파이더 레그", price: 550000, power: 35, weight: 20, speed: 5, attack: 5, creativity: 55, desc: "거미처럼 민첩하게 사방으로 움직이는 다관절 다리입니다." },
+  { id: "leg_hover", type: "leg", name: "반중력 호버 부스터", price: 1400000, power: 70, weight: 15, speed: 8, attack: 10, creativity: 85, desc: "지면에서 살짝 떠서 초고속으로 비행 이동하는 꿈의 하체입니다." }
+];
+
+const TYPE_NAMES = { head: "머리", body: "몸통", arm: "팔/무기", leg: "다리" };
+
+function logMsg(text) {
+  document.getElementById("msg-log").textContent = text;
+}
+
+function getPart(id) {
+  return PARTS.find(p => p.id === id);
+}
+
+// 로봇 종합 스펙 계산
+function calcRobotStats() {
+  const h = getPart(state.equipped.head);
+  const b = getPart(state.equipped.body);
+  const a = getPart(state.equipped.arm);
+  const l = getPart(state.equipped.leg);
+
+  const usedPower = h.power + a.power + l.power;
+  const maxPower = b.maxPower;
+  const totalWeight = h.weight + b.weight + a.weight + l.weight;
+  const maxWeight = b.maxWeight;
+  const speed = Math.max(1, 3 + h.speed + b.speed + a.speed + l.speed - (totalWeight > maxWeight ? 3 : 0));
+  const attack = h.attack + b.attack + a.attack + l.attack;
+  const creativity = h.creativity + b.creativity + a.creativity + l.creativity;
+  const overload = usedPower > maxPower || totalWeight > maxWeight;
+
+  return { usedPower, maxPower, totalWeight, maxWeight, speed, attack, creativity, overload };
+}
+
+// 회사 업무 생성
+function generateWork() {
+  const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+  const len = 4 + state.rankIdx;
+  state.workSeq = Array.from({ length: len }, () => arrows[Math.floor(Math.random() * 4)]);
+  state.workStep = 0;
+  renderWork();
+}
+
+function renderWork() {
+  const symbols = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
+  const container = document.getElementById("work-seq");
+  container.innerHTML = state.workSeq.map((key, i) => {
+    let cls = "arrow-key";
+    if (i < state.workStep) cls += " done";
+    else if (i === state.workStep) cls += " current";
+    return `<div class="${cls}">${symbols[key]}</div>`;
+  }).join("");
+
+  const rank = state.ranks[state.rankIdx];
+  const left = rank.req - state.workCount;
+  document.getElementById("work-info").textContent =
+    `현재 기본급: ${rank.pay.toLocaleString()}원 | ` +
+    (state.rankIdx < state.ranks.length - 1 ? `승진까지 남은 업무: ${left}회` : `최고 직급 달성!`);
+}
+
+// 상점 렌더링
+function renderShop() {
+  const list = document.getElementById("shop-list");
+  list.innerHTML = PARTS.map((p, idx) => {
+    const isOwned = state.owned.includes(p.id);
+    const isSel = idx === state.shopCursor;
+    return `
+      <div class="item-row ${isSel ? 'selected' : ''} ${isOwned ? 'owned' : ''}">
+        <div>
+          <span style="color:#94a3b8; font-size:12px;">[${TYPE_NAMES[p.type]}]</span>
+          <strong>${p.name}</strong>
+        </div>
+        <div style="color:${isOwned ? '#34d399' : '#fbbf24'}; font-weight:bold;">
+          ${isOwned ? '보유중' : p.price.toLocaleString() + '원'}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const p = PARTS[state.shopCursor];
+  document.getElementById("shop-detail").innerHTML = `
+    <h4 style="color:#fbbf24; font-size:18px; margin-bottom:8px;">${p.name} (${TYPE_NAMES[p.type]})</h4>
+    <p style="margin-bottom:15px; color:#e2e8f0;">${p.desc}</p>
+    <div style="background:#1e2433; padding:12px; border-radius:8px;">
+      <div>💰 가격: <strong>${p.price.toLocaleString()}원</strong></div>
+      ${p.type === 'body'
+        ? `<div>⚡ 에너지 공급량: +${p.maxPower} / ⚖️ 최대 적재중량: ${p.maxWeight}kg</div>`
+        : `<div>⚡ 에너지 소비: -${p.power} / ⚖️ 부품 무게: ${p.weight}kg</div>`}
+      <div>⚔️ 공격력 보너스: +${p.attack} | 🚀 기동성: ${p.speed >= 0 ? '+'+p.speed : p.speed}</div>
+      <div>💡 창의성 점수: +${p.creativity}점</div>
+    </div>
+  `;
+}
+
+// 차고(조립) 렌더링
+function renderGarage() {
+  const ownedParts = PARTS.filter(p => state.owned.includes(p.id));
+  if (state.garageCursor >= ownedParts.length) state.garageCursor = 0;
+
+  const list = document.getElementById("garage-list");
+  list.innerHTML = ownedParts.map((p, idx) => {
+    const isEq = state.equipped[p.type] === p.id;
+    const isSel = idx === state.garageCursor;
+    return `
+      <div class="item-row ${isSel ? 'selected' : ''} ${isEq ? 'equipped' : ''}">
+        <div>
+          <span style="color:#94a3b8; font-size:12px;">[${TYPE_NAMES[p.type]}]</span>
+          <strong>${p.name}</strong>
+        </div>
+        <div style="color:${isEq ? '#60a5fa' : '#94a3b8'}; font-size:13px; font-weight:bold;">
+          ${isEq ? '장착됨' : '선택 가능'}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const st = calcRobotStats();
+  document.getElementById("robot-specs").innerHTML = `
+    <div>⚡ 에너지: <span class="${st.usedPower > st.maxPower ? 'warning' : 'good'}">${st.usedPower} / ${st.maxPower}</span></div>
+    <div>⚖️ 총 무게: <span class="${st.totalWeight > st.maxWeight ? 'warning' : 'good'}">${st.totalWeight} / ${st.maxWeight}kg</span></div>
+    <div>⚔️ 전투력: <strong>${st.attack}</strong></div>
+    <div>🚀 이동속도: <strong>${st.speed}</strong></div>
+    <div style="grid-column: span 2; color:#fbbf24;">💡 창의성 등급: <strong>${st.creativity}점</strong> ${st.overload ? '<span class="warning">(⚠️ 과부하 경고!)</span>' : ''}</div>
+  `;
+
+  drawRobotPreview();
+}
+
+// 로봇 그래픽 그리기 (미리보기 & 아레나 공용)
+function drawRobot(ctx, x, y, scale, color, eq) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // 다리
+  ctx.fillStyle = "#64748b";
+  if (eq.leg === "leg_basic") {
+    ctx.beginPath(); ctx.arc(-18, 42, 12, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(18, 42, 12, 0, Math.PI * 2); ctx.fill();
+  } else if (eq.leg === "leg_spider") {
+    ctx.strokeStyle = color; ctx.lineWidth = 5;
+    [-1, 1].forEach(dir => {
+      ctx.beginPath(); ctx.moveTo(dir*15, 25); ctx.lineTo(dir*40, 15); ctx.lineTo(dir*48, 48); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(dir*10, 30); ctx.lineTo(dir*28, 30); ctx.lineTo(dir*32, 52); ctx.stroke();
+    });
+  } else {
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath(); ctx.ellipse(0, 42, 32, 8, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 몸통
+  ctx.fillStyle = color;
+  if (eq.body === "body_basic") {
+    ctx.fillRect(-22, -15, 44, 42);
+  } else if (eq.body === "body_steel") {
+    ctx.fillRect(-28, -20, 56, 48);
+    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 3; ctx.strokeRect(-28, -20, 56, 48);
+  } else {
+    ctx.beginPath(); ctx.moveTo(-30, -22); ctx.lineTo(30, -22); ctx.lineTo(22, 30); ctx.lineTo(-22, 30); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fde047"; ctx.beginPath(); ctx.arc(0, 4, 10, 0, Math.PI*2); ctx.fill();
+  }
+
+  // 팔/무기
+  ctx.fillStyle = "#94a3b8";
+  if (eq.arm === "arm_basic") {
+    ctx.fillRect(-34, -10, 10, 26); ctx.fillRect(24, -10, 10, 26);
+  } else if (eq.arm === "arm_laser") {
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(-40, -14, 14, 34); ctx.fillRect(26, -14, 14, 34);
+  } else {
+    ctx.fillStyle = "#f43f5e";
+    ctx.fillRect(-44, -18, 18, 38); ctx.fillRect(26, -18, 18, 38);
+  }
+
+  // 머리
+  ctx.fillStyle = color;
+  ctx.fillRect(-16, -42, 32, 24);
+  ctx.fillStyle = eq.head === "head_ai" ? "#fde047" : (eq.head === "head_radar" ? "#34d399" : "#ffffff");
+  ctx.fillRect(-10, -35, 20, 8);
+  if (eq.head === "head_ai") {
+    ctx.strokeStyle = "#fde047"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(0, -55); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -57, 4, 0, Math.PI*2); ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawRobotPreview() {
+  const canvas = document.getElementById("preview-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 배경 격자
+  ctx.strokeStyle = "#1e293b";
+  for (let i = 0; i < canvas.width; i += 20) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke(); }
+  for (let j = 0; j < canvas.height; j += 20) { ctx.beginPath(); ctx.moveTo(0, j); ctx.lineTo(canvas.width, j); ctx.stroke(); }
+
+  drawRobot(ctx, 140, 140, 1.6, state.colors[state.colorIdx], state.equipped);
+}
+
+// 아레나 시뮬레이션
+const arena = {
+  x: 120, y: 210, bullets: [], targets: [], score: 0, keys: {}, cooldown: 0
+};
+
+function resetArena() {
+  arena.x = 120; arena.y = 210; arena.bullets = []; arena.score = 0;
+  arena.targets = [];
+  for (let i = 0; i < 6; i++) spawnTarget();
+  document.getElementById("arena-score").textContent = `격파 점수: 0점`;
+}
+
+function spawnTarget() {
+  arena.targets.push({
+    x: 450 + Math.random() * 400,
+    y: 40 + Math.random() * 340,
+    hp: 30 + Math.floor(Math.random() * 40),
+    maxHp: 70,
+    dy: (Math.random() - 0.5) * 3
+  });
+}
+
+function updateArena() {
+  if (state.tab !== 3) return;
+  const st = calcRobotStats();
+  const spd = st.speed;
+
+  if (arena.keys["ArrowUp"] || arena.keys["KeyW"]) arena.y = Math.max(50, arena.y - spd);
+  if (arena.keys["ArrowDown"] || arena.keys["KeyS"]) arena.y = Math.min(370, arena.y + spd);
+  if (arena.keys["ArrowLeft"] || arena.keys["KeyA"]) arena.x = Math.max(50, arena.x - spd);
+  if (arena.keys["ArrowRight"] || arena.keys["KeyD"]) arena.x = Math.min(850, arena.x + spd);
+
+  if (arena.cooldown > 0) arena.cooldown--;
+  if (arena.keys["Space"] && arena.cooldown <= 0) {
+    const fireRate = state.equipped.head === "head_radar" ? 10 : 16;
+    arena.cooldown = fireRate;
+    const arm = state.equipped.arm;
+    if (arm === "arm_basic") {
+      arena.bullets.push({ x: arena.x + 30, y: arena.y, vx: 9, vy: 0, dmg: st.attack });
+    } else if (arm === "arm_laser") {
+      arena.bullets.push({ x: arena.x + 30, y: arena.y - 12, vx: 12, vy: 0, dmg: st.attack * 0.7 });
+      arena.bullets.push({ x: arena.x + 30, y: arena.y + 12, vx: 12, vy: 0, dmg: st.attack * 0.7 });
+    } else {
+      [-2.5, 0, 2.5].forEach(vy => {
+        arena.bullets.push({ x: arena.x + 30, y: arena.y, vx: 11, vy, dmg: st.attack * 0.6 });
+      });
+    }
+  }
+
+  // 탄환 이동 및 충돌
+  arena.bullets.forEach(b => { b.x += b.vx; b.y += b.vy; });
+  arena.bullets = arena.bullets.filter(b => b.x < 920 && b.y > 0 && b.y < 420);
+
+  arena.targets.forEach(t => {
+    t.y += t.dy;
+    if (t.y < 30 || t.y > 390) t.dy *= -1;
+  });
+
+  for (let i = arena.bullets.length - 1; i >= 0; i--) {
+    const b = arena.bullets[i];
+    for (let j = arena.targets.length - 1; j >= 0; j--) {
+      const t = arena.targets[j];
+      if (Math.hypot(b.x - t.x, b.y - t.y) < 28) {
+        t.hp -= b.dmg;
+        arena.bullets.splice(i, 1);
+        if (t.hp <= 0) {
+          arena.targets.splice(j, 1);
+          const bonus = Math.round(100 + st.creativity * 2);
+          arena.score += bonus;
+          state.money += 20000;
+          updateHeader();
+          document.getElementById("arena-score").textContent = `격파 점수: ${arena.score}점 (+20,000원 연구지원금!)`;
+          spawnTarget();
+        }
+        break;
+      }
+    }
+  }
+
+  // 렌더링
+  const canvas = document.getElementById("arena-canvas");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawRobot(ctx, arena.x, arena.y, 0.75, state.colors[state.colorIdx], state.equipped);
+
+  ctx.fillStyle = "#38bdf8";
+  arena.bullets.forEach(b => {
+    ctx.beginPath(); ctx.arc(b.x, b.y, 5, 0, Math.PI * 2); ctx.fill();
+  });
+
+  arena.targets.forEach(t => {
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(t.x - 20, t.y - 20, 40, 40);
+    ctx.fillStyle = "#10b981";
+    ctx.fillRect(t.x - 20, t.y - 28, 40 * (t.hp / t.maxHp), 5);
+  });
+}
+
+function updateHeader() {
+  document.getElementById("ui-day").textContent = `${state.day}일차`;
+  document.getElementById("ui-rank").textContent = `직급: ${state.ranks[state.rankIdx].name}`;
+  document.getElementById("ui-money").textContent = `자금: ${state.money.toLocaleString()}원`;
+}
+
+function switchTab(idx) {
+  state.tab = idx;
+  document.querySelectorAll(".tab").forEach((el, i) => el.classList.toggle("active", i === idx));
+  document.querySelectorAll(".screen").forEach((el, i) => el.classList.toggle("active", i === idx));
+  if (idx === 0) renderWork();
+  if (idx === 1) renderShop();
+  if (idx === 2) renderGarage();
+  if (idx === 3) resetArena();
+}
+
+// 키보드 이벤트 처리
+window.addEventListener("keydown", e => {
+  arena.keys[e.code] = true;
+
+  // 탭 전환 (1~4)
+  if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code)) {
+    switchTab(parseInt(e.code.replace("Digit", "")) - 1);
+    return;
+  }
+
+  // 0: 회사 업무
+  if (state.tab === 0) {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      if (e.code === state.workSeq[state.workStep]) {
+        state.workStep++;
+        if (state.workStep >= state.workSeq.length) {
+          const rank = state.ranks[state.rankIdx];
+          state.money += rank.pay;
+          state.day++;
+          state.workCount++;
+          let msg = `업무 완수! 월급 ${rank.pay.toLocaleString()}원을 받았습니다.`;
+          if (state.rankIdx < state.ranks.length - 1 && state.workCount >= rank.req) {
+            state.rankIdx++;
+            msg += ` 🎉 축하합니다! [${state.ranks[state.rankIdx].name}](으)로 승진했습니다!`;
+          }
+          logMsg(msg);
+          updateHeader();
+          generateWork();
+        } else {
+          renderWork();
+        }
+      } else {
+        state.workStep = 0;
+        logMsg("입력 순서가 틀렸습니다! 처음부터 다시 입력하세요.");
+        renderWork();
+      }
+    }
+  }
+  // 1: 부품 상점
+  else if (state.tab === 1) {
+    if (e.code === "ArrowUp") { state.shopCursor = (state.shopCursor - 1 + PARTS.length) % PARTS.length; renderShop(); }
+    if (e.code === "ArrowDown") { state.shopCursor = (state.shopCursor + 1) % PARTS.length; renderShop(); }
+    if (e.code === "Enter") {
+      const part = PARTS[state.shopCursor];
+      if (state.owned.includes(part.id)) {
+        logMsg("이미 보유하고 있는 부품입니다.");
+      } else if (state.money >= part.price) {
+        state.money -= part.price;
+        state.owned.push(part.id);
+        updateHeader();
+        renderShop();
+        logMsg(`[${part.name}] 구매 완료! 차고(3번)에서 장착해보세요.`);
+      } else {
+        logMsg("자금이 부족합니다! 회사(1번)에서 일을 더 해야 합니다.");
+      }
+    }
+  }
+  // 2: 차고 조립
+  else if (state.tab === 2) {
+    const ownedParts = PARTS.filter(p => state.owned.includes(p.id));
+    if (e.code === "ArrowUp") { state.garageCursor = (state.garageCursor - 1 + ownedParts.length) % ownedParts.length; renderGarage(); }
+    if (e.code === "ArrowDown") { state.garageCursor = (state.garageCursor + 1) % ownedParts.length; renderGarage(); }
+    if (e.code === "Enter") {
+      const part = ownedParts[state.garageCursor];
+      state.equipped[part.type] = part.id;
+      renderGarage();
+      logMsg(`[${part.name}] 부품을 로봇에 장착했습니다!`);
+    }
+    if (e.code === "KeyC") {
+      state.colorIdx = (state.colorIdx + 1) % state.colors.length;
+      renderGarage();
+      logMsg("로봇 도색 컬러를 변경했습니다!");
+    }
+  }
+  // 3: 테스트 아레나
+  else if (state.tab === 3) {
+    if (e.code === "KeyR") { resetArena(); logMsg("아레나를 초기화했습니다."); }
+  }
+});
+
+window.addEventListener("keyup", e => {
+  arena.keys[e.code] = false;
+});
+
+// 초기화
+updateHeader();
+generateWork();
+setInterval(updateArena, 1000 / 60);
+</script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

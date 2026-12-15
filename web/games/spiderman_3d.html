@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>스파이더맨 3D 오픈월드: HP 20 & 3D 캐릭터 모델링 에디션</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js 3D Engine -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050811;
+            font-family: 'Noto Sans KR', sans-serif;
+            color: #ffffff;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .hud-font {
+            font-family: 'Orbitron', 'Noto Sans KR', sans-serif;
+        }
+        .glass-panel {
+            background: rgba(10, 16, 32, 0.80);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        .spidey-gradient {
+            background: linear-gradient(135deg, #e11d48 0%, #991b1b 55%, #1d4ed8 100%);
+        }
+        #damage-flash {
+            pointer-events: none;
+            background: radial-gradient(circle, transparent 45%, rgba(225, 29, 72, 0.65) 100%);
+            opacity: 0;
+            transition: opacity 0.18s ease-out;
+        }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); }
+        ::-webkit-scrollbar-thumb { background: #e11d48; border-radius: 9999px; }
+    </style>
+</head>
+<body>
+    <!-- 3D WebGL Viewport -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage Red Vignette Flash -->
+    <div id="damage-flash" class="fixed inset-0 z-10"></div>
+
+    <!-- CENTER CROSSHAIR -->
+    <div id="crosshair" class="fixed inset-0 pointer-events-none flex items-center justify-center z-10">
+        <div class="relative w-8 h-8 flex items-center justify-center">
+            <div class="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow-[0_0_8px_#67e8f9]"></div>
+            <div class="absolute inset-0 border border-rose-400/60 rounded-full scale-75"></div>
+        </div>
+    </div>
+
+    <!-- TOP LEFT: Spider-Man HP 20 Status & Missions -->
+    <div class="fixed top-2.5 left-2.5 sm:top-4 sm:left-4 z-20 flex flex-col gap-1.5 sm:gap-2 pointer-events-none max-w-[58vw] sm:max-w-none">
+        <!-- Spider-Man HP 20 Panel -->
+        <div id="hp-panel" class="glass-panel rounded-2xl p-2.5 sm:p-3.5 sm:min-w-[295px] border-l-4 border-l-rose-600 transition-colors">
+            <div class="flex items-center justify-between gap-1 mb-0.5 sm:mb-1">
+                <span class="text-[10px] sm:text-xs font-bold tracking-wider text-rose-400 uppercase truncate">SPIDER-SUIT // 체력 시스템</span>
+                <span id="suit-status-badge" class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 rounded-full shrink-0">전투 가능</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+                <div id="hud-hp-text" class="text-lg sm:text-2xl font-black hud-font text-emerald-300">HP 20 / 20</div>
+                <div class="hidden sm:block text-[11px] text-slate-300 font-bold">집·조력자 접촉 시 회복</div>
+            </div>
+            <div class="w-full h-2 sm:h-2.5 bg-slate-900 rounded-full mt-1.5 overflow-hidden border border-white/10">
+                <div id="hud-hp-bar" class="h-full w-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-all duration-200"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-1 sm:gap-2 mt-2 pt-1.5 border-t border-white/10 text-center">
+                <div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">속도</div>
+                    <div id="hud-speed" class="text-xs sm:text-sm font-black hud-font text-white">0 km/h</div>
+                </div>
+                <div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">고도</div>
+                    <div id="hud-altitude" class="text-xs sm:text-sm font-black hud-font text-cyan-300">0 m</div>
+                </div>
+                <div>
+                    <div class="text-[9px] sm:text-[10px] text-slate-400">제압 악당</div>
+                    <div id="hud-score" class="text-xs sm:text-sm font-black hud-font text-rose-400">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN MISSION HUD: Craft Ultimate Web Gun & Custom Web Grenade -->
+        <div id="mission-panel" class="glass-panel rounded-2xl p-2.5 sm:p-3.5 sm:min-w-[295px] border-l-4 border-l-amber-400">
+            <div class="flex items-center justify-between gap-1 mb-1">
+                <span class="text-[10px] sm:text-[11px] font-black tracking-wider text-amber-300 uppercase truncate">🎯 목표 1: 궁극의 거미줄총 제작</span>
+                <span id="mission-badge" class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 rounded-full shrink-0">수집 중</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] sm:text-xs font-black mb-1">
+                <span class="text-slate-300">테크 부품 (악당 처치)</span>
+                <span id="hud-parts" class="text-amber-300 hud-font">0 / 3</span>
+            </div>
+            <div class="w-full h-2 sm:h-2.5 bg-slate-900 rounded-full overflow-hidden border border-white/10">
+                <div id="hud-parts-bar" class="h-full w-0 bg-gradient-to-r from-amber-400 to-cyan-400 transition-all duration-300"></div>
+            </div>
+            <div class="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between text-[10px] sm:text-[11px]">
+                <span class="text-slate-400 hidden sm:inline">장착 무기:</span>
+                <span id="hud-weapon-name" class="font-black text-white truncate">기본 손목 웹 슈터</span>
+            </div>
+            <div class="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between gap-1">
+                <span class="text-[10px] sm:text-[11px] font-black text-emerald-300 truncate">💣 목표 2: 새 수류탄 개발</span>
+                <span id="grenade-mission-badge" class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 rounded-full shrink-0">연구소(TAB)</span>
+            </div>
+            <div class="mt-1.5 pt-1.5 border-t border-white/10">
+                <div class="flex items-center justify-between gap-1">
+                    <span class="text-[10px] sm:text-[11px] font-black text-sky-300 truncate" id="subquest-title">🚨 서브 1: 도시 악당 3명 제압</span>
+                    <span id="subquest-progress" class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-black bg-sky-500/20 text-sky-200 border border-sky-400/40 rounded-full shrink-0">0 / 3</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- REAL-TIME VILLAIN TRACKER & BOSS HP BAR HUD -->
+        <div id="villain-tracker" class="glass-panel rounded-2xl p-2 sm:p-3 sm:min-w-[295px] border-l-4 border-l-rose-500 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+                <div class="text-[9px] sm:text-[10px] font-black text-rose-400 tracking-wider uppercase">📡 실시간 악당 위치 추적기</div>
+                <div id="tracker-villain-name" class="text-xs sm:text-sm font-black text-white truncate">탐색 중...</div>
+                <div class="flex items-center justify-between gap-2 mt-0.5">
+                    <div id="tracker-villain-dist" class="text-[10px] sm:text-xs font-bold text-amber-300 hud-font">거리 계산 중</div>
+                    <div id="tracker-villain-hp-text" class="text-[10px] font-black text-rose-300 hud-font">HP 100%</div>
+                </div>
+                <div class="w-full h-1.5 bg-slate-900 rounded-full mt-1 overflow-hidden border border-white/10">
+                    <div id="tracker-villain-hp-bar" class="h-full w-full bg-gradient-to-r from-rose-600 to-amber-400 transition-all duration-150"></div>
+                </div>
+            </div>
+            <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-950/90 border border-rose-500/50 flex items-center justify-center shrink-0 shadow-inner">
+                <span id="tracker-arrow" class="text-rose-400 text-lg sm:text-xl font-black transition-transform duration-75 inline-block">▲</span>
+            </div>
+        </div>
+
+        <!-- Status Toast Banner -->
+        <div id="toast-banner" class="glass-panel rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-bold text-cyan-200 border-l-4 border-l-cyan-400 opacity-0 transition-opacity duration-300">
+            3D 캐릭터 모델링 로드 완료
+        </div>
+    </div>
+
+    <!-- TOP RIGHT: 3D Camera Mode, Sky Preset, Audio, Lab & Mini Radar -->
+    <div class="fixed top-2.5 right-2.5 sm:top-4 sm:right-4 z-20 flex flex-col items-end gap-1.5 sm:gap-2">
+        <div class="flex flex-wrap justify-end items-center gap-1.5 sm:gap-2 max-w-[40vw] sm:max-w-none">
+            <button id="btn-camera-toggle" class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 border border-cyan-400/50 text-cyan-200 cursor-pointer">
+                <span id="cam-icon">🎥</span>
+                <span id="cam-label">3인칭 3D</span>
+                <span class="hidden sm:inline bg-black/40 px-1 py-0.5 rounded text-[10px] text-amber-300">C</span>
+            </button>
+            <button id="btn-time-toggle" class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer">
+                <span id="time-icon">🌆</span>
+                <span id="time-label" class="hidden sm:inline">노을빛 뉴욕</span>
+            </button>
+            <button id="btn-sound-toggle" class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer" title="효과음 토글">
+                🔊
+            </button>
+            <button id="btn-bgm-toggle" class="glass-panel hover:bg-slate-800/90 active:scale-95 transition px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border border-amber-400/40 text-amber-200 cursor-pointer" title="히어로 BGM 토글">
+                🎵 BGM
+            </button>
+            <button id="btn-open-lab" class="spidey-gradient hover:brightness-110 active:scale-95 transition px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl text-[11px] sm:text-xs font-black shadow-lg shadow-rose-600/30 border border-white/20 flex items-center gap-1 cursor-pointer">
+                <span>🧪 연구소</span>
+                <span class="hidden sm:inline bg-black/40 px-1.5 py-0.5 rounded text-[10px]">TAB</span>
+            </button>
+        </div>
+
+        <!-- Mini Radar -->
+        <div class="glass-panel rounded-2xl p-1.5 sm:p-2 flex flex-col items-center">
+            <canvas id="radar-canvas" width="110" height="110" class="w-[90px] h-[90px] sm:w-[130px] sm:h-[130px] rounded-xl bg-slate-950/80"></canvas>
+            <div class="text-[9px] sm:text-[10px] text-slate-300 mt-1 flex flex-wrap justify-center gap-1.5 max-w-[135px]">
+                <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block"></span>나</span>
+                <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>집(회복)</span>
+                <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block"></span>악당</span>
+                <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-sky-300 inline-block"></span>조력자</span>
+                <span class="flex items-center gap-0.5"><span class="w-1.5 h-1.5 rounded-full bg-orange-400 inline-block"></span>방해꾼</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- MOBILE & TOUCH THUMB ACTION PAD -->
+    <div class="fixed bottom-24 sm:bottom-28 right-3 sm:right-5 z-20 flex flex-col gap-2 pointer-events-auto">
+        <div class="flex items-center justify-end gap-2">
+            <button id="btn-mobile-strike" class="w-14 h-14 sm:w-16 sm:h-16 rounded-full glass-panel border-2 border-rose-400/80 bg-rose-950/80 active:scale-90 transition flex flex-col items-center justify-center shadow-lg shadow-rose-500/30 cursor-pointer">
+                <span class="text-lg sm:text-xl leading-none">👊</span>
+                <span class="text-[10px] font-black text-rose-300 mt-0.5">웹타격</span>
+            </button>
+            <button id="btn-mobile-grenade" class="w-14 h-14 sm:w-16 sm:h-16 rounded-full glass-panel border-2 border-emerald-400/70 bg-emerald-950/75 active:scale-90 transition flex flex-col items-center justify-center shadow-lg shadow-emerald-500/25 cursor-pointer">
+                <span class="text-lg sm:text-xl leading-none">💣</span>
+                <span class="text-[10px] font-black text-emerald-300 mt-0.5">수류탄</span>
+            </button>
+            <button id="btn-mobile-shoot" class="w-16 h-16 sm:w-18 sm:h-18 rounded-full glass-panel border-2 border-amber-400 bg-amber-950/80 active:scale-90 transition flex flex-col items-center justify-center shadow-lg shadow-amber-500/30 cursor-pointer">
+                <span class="text-xl sm:text-2xl leading-none">🔫</span>
+                <span class="text-[10px] font-black text-amber-300 mt-0.5">거미줄총</span>
+            </button>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+            <button id="btn-mobile-jump" class="w-14 h-14 sm:w-16 sm:h-16 rounded-full glass-panel border-2 border-sky-400/70 bg-sky-950/75 active:scale-90 transition flex flex-col items-center justify-center shadow-lg shadow-sky-500/25 cursor-pointer">
+                <span class="text-lg sm:text-xl leading-none">⬆️</span>
+                <span class="text-[10px] font-black text-sky-300 mt-0.5">점프</span>
+            </button>
+            <button id="btn-mobile-swing" class="w-16 h-16 sm:w-18 sm:h-18 rounded-full spidey-gradient border-2 border-white/60 active:scale-90 transition flex flex-col items-center justify-center shadow-xl shadow-rose-600/40 cursor-pointer">
+                <span class="text-xl sm:text-2xl leading-none">🕸️</span>
+                <span class="text-[10px] font-black text-white mt-0.5">웹 스윙</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- BOTTOM CENTER: Custom Web-Grenade Slots & Guide -->
+    <div class="fixed bottom-2.5 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 w-full max-w-4xl px-2.5 sm:px-4 pointer-events-none">
+        <div id="grenade-slots" class="glass-panel rounded-2xl p-1.5 sm:p-2 flex flex-wrap justify-center items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            <!-- Populated dynamically -->
+        </div>
+
+        <div class="glass-panel rounded-xl px-3 py-1 text-[10px] sm:text-[11px] text-slate-200 flex flex-wrap justify-center gap-x-3 gap-y-0.5">
+            <span>❤️ <b class="text-rose-400">HP 20</b> (피터의 집에서 체력 회복)</span>
+            <span>👆 <b class="text-cyan-300">드래그</b> 360° 시점</span>
+            <span class="hidden md:inline"><b class="text-cyan-400">WASD</b> 이동 · <b class="text-rose-400">Q</b> 웹타격</span>
+            <span class="hidden md:inline"><b class="text-rose-400">E</b> 웹스윙 · <b class="text-yellow-300">Backspace</b> 거미줄 발사 · <b class="text-emerald-400">G</b> 수류탄</span>
+        </div>
+    </div>
+
+    <!-- START OVERLAY -->
+    <div id="start-overlay" class="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="glass-panel max-w-2xl w-full rounded-3xl p-5 sm:p-8 text-center border-2 border-rose-500/40 relative overflow-hidden my-auto">
+            <div class="absolute -top-24 -right-24 w-48 h-48 bg-rose-600/20 rounded-full blur-3xl"></div>
+            <div class="absolute -bottom-24 -left-24 w-48 h-48 bg-blue-600/20 rounded-full blur-3xl"></div>
+
+            <div class="inline-block px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[11px] sm:text-xs font-black mb-2.5">
+                ❤️ 스파이더맨 HP 20 생존 모드 & 전 캐릭터 커스텀 3D 모델링 탑재
+            </div>
+            <h1 class="text-2xl sm:text-4xl font-black tracking-tight mb-2 bg-gradient-to-r from-white via-rose-200 to-cyan-300 bg-clip-text text-transparent">
+                스파이더맨 3D 오픈월드:<br>궁극의 거미줄총 프로젝트
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4">
+                관절과 장비까지 정교하게 <b>3D 모델링</b>된 스파이더맨과 영화 속 악당 7종, 뉴욕 시민들이 살아 숨 쉽니다!<br>
+                <b>HP 20</b>을 지키며 악당들의 공격을 회피하고, 체력이 줄어들면 <b>피터 파커의 집</b>이나 <b>조력자</b>에게서 회복하세요.
+            </p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left text-xs mb-5">
+                <div class="bg-white/5 p-2.5 sm:p-3 rounded-xl border border-white/10">
+                    <div class="font-bold text-rose-400 mb-1">❤️ HP 20 긴장감 전투</div>
+                    <div class="text-slate-300 text-[11px]">악당의 에너지탄에 맞으면 체력이 줄어듭니다. <b>피터의 집</b>에 들어가면 빠르게 치유됩니다!</div>
+                </div>
+                <div class="bg-white/5 p-2.5 sm:p-3 rounded-xl border border-white/10">
+                    <div class="font-bold text-amber-300 mb-1">🧍 전 캐릭터 3D 모델링</div>
+                    <div class="text-slate-300 text-[11px]">거미 심볼 슈트, 스콜피언 독침 꼬리, 닥터 옥토퍼스 4촉수, 벌처 날개까지 풀 3D 구현!</div>
+                </div>
+                <div class="bg-white/5 p-2.5 sm:p-3 rounded-xl border border-white/10">
+                    <div class="font-bold text-cyan-300 mb-1">🔫 거미줄총 & 수류탄 연구</div>
+                    <div class="text-slate-300 text-[11px]"><b>테크 부품 3개</b>를 모아 궁극의 거미줄총을 완성하면 뉴욕을 구원하며 승리합니다!</div>
+                </div>
+            </div>
+
+            <button id="btn-start-game" class="w-full py-3.5 sm:py-4 rounded-2xl spidey-gradient font-black text-base sm:text-lg tracking-wide shadow-xl shadow-rose-600/40 hover:brightness-110 active:scale-[0.99] transition cursor-pointer">
+                🏙️ 3D 도시로 출동하기 (터치 또는 ENTER)
+            </button>
+        </div>
+    </div>
+
+    <!-- PARKER INDUSTRIES LAB MODAL -->
+    <div id="lab-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-lg hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="glass-panel max-w-4xl w-full rounded-3xl p-4 sm:p-7 border-2 border-cyan-500/40 my-auto max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+                <div>
+                    <span class="text-[11px] font-black text-cyan-400 tracking-widest uppercase">PARKER INDUSTRIES R&D</span>
+                    <h2 class="text-lg sm:text-2xl font-black text-white">🧪 스파이더 테크 & 거미줄 수류탄 연구소</h2>
+                </div>
+                <button id="btn-close-lab" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-xs sm:text-sm font-black transition cursor-pointer">
+                    닫기 (ESC)
+                </button>
+            </div>
+
+            <!-- SECTION 1: ULTIMATE WEB GUN CRAFTING -->
+            <div class="bg-gradient-to-r from-amber-500/15 via-slate-900/90 to-cyan-500/15 border border-amber-400/40 rounded-2xl p-4 mb-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="text-lg">🔫</span>
+                            <h3 class="text-sm sm:text-base font-black text-amber-300">메인 목표: 궁극의 거미줄총 (OMEGA WEB BLASTER)</h3>
+                        </div>
+                        <p class="text-xs text-slate-300">
+                            도시 곳곳의 <b>악당을 물리치고</b> 드롭되는 <b>테크 부품 3개</b>를 수집해 초강력 연사 거미줄총을 완성하세요
+<script src="../pg-sdk.js"></script>

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>3D 비닐 기지 건설 게임</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1e293b; font-family: 'Malgun Gothic', sans-serif; user-select: none; }
+    #ui {
+      position: absolute; top: 20px; left: 20px; color: #fff;
+      background: rgba(15, 23, 42, 0.8); padding: 16px 22px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+    }
+    .stat { font-size: 18px; font-weight: bold; margin-bottom: 6px; }
+    .sub { font-size: 13px; color: #94a3b8; }
+    #msg {
+      position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+      background: rgba(16, 185, 129, 0.9); color: #fff; padding: 10px 24px;
+      border-radius: 999px; font-weight: bold; font-size: 15px;
+      opacity: 0; transition: opacity 0.3s; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <div class="stat">📦 비닐 롤: <span id="plastic">0</span></div>
+    <div class="stat">🏠 기지 단계: <span id="stage">0 / 4</span></div>
+    <div class="sub">이동: WASD / 방향키 | 구역 위에 서면 자동 채집 및 건설</div>
+  </div>
+  <div id="msg"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    // 1. 기본 씬, 카메라, 렌더러 설정
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.Fog(0x87ceeb, 25, 65);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // 2. 조명
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(15, 25, 15);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    scene.add(dirLight);
+
+    // 3. 바닥
+    const groundGeo = new THREE.PlaneGeometry(60, 60);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x4ade80 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 4. 플레이어 (캐릭터 + 등에 쌓이는 비닐 롤)
+    const player = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 1.4, 16),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb })
+    );
+    bodyMesh.position.y = 0.7;
+    bodyMesh.castShadow = true;
+    player.add(bodyMesh);
+
+    const headMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 16, 16),
+      new THREE.MeshStandardMaterial({ color: 0xfde047 })
+    );
+    headMesh.position.y = 1.65;
+    headMesh.castShadow = true;
+    player.add(headMesh);
+    scene.add(player);
+
+    const carriedMeshes = [];
+    function updateBackpack(count) {
+      while (carriedMeshes.length > count) {
+        const m = carriedMeshes.pop();
+        player.remove(m);
+      }
+      while (carriedMeshes.length < count) {
+        const roll = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.25, 0.25, 0.7, 12),
+          new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 })
+        );
+        roll.rotation.z = Math.PI / 2;
+        roll.position.set(0, 0.8 + carriedMeshes.length * 0.35, -0.55);
+        roll.castShadow = true;
+        player.add(roll);
+        carriedMeshes.push(roll);
+      }
+    }
+
+    // 5. 비닐 자원 생성기 (왼쪽 구역)
+    const spawnerPos = new THREE.Vector3(-7, 0, 0);
+    const spawnerRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.8, 2.1, 32),
+      new THREE.MeshBasicMaterial({ color: 0x0284c7, side: THREE.DoubleSide })
+    );
+    spawnerRing.rotation.x = -Math.PI / 2;
+    spawnerRing.position.set(spawnerPos.x, 0.02, spawnerPos.z);
+    scene.add(spawnerRing);
+
+    const machine = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.8, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0x0369a1 })
+    );
+    machine.position.set(spawnerPos.x - 2.2, 0.9, spawnerPos.z);
+    machine.castShadow = true;
+    scene.add(machine);
+
+    // 6. 비닐 기지 (비닐하우스/돔 구조물) 건설 구역 (오른쪽 구역)
+    const buildPos = new THREE.Vector3(6, 0, 0);
+    const buildRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.2, 2.5, 32),
+      new THREE.MeshBasicMaterial({ color: 0x16a34a, side: THREE.DoubleSide })
+    );
+    buildRing.rotation.x = -Math.PI / 2;
+    buildRing.position.set(buildPos.x, 0.02, buildPos.z);
+    scene.add(buildRing);
+
+    const baseGroup = new THREE.Group();
+    baseGroup.position.set(buildPos.x + 3.5, 0, buildPos.z);
+    scene.add(baseGroup);
+
+    // 기지 단계별 구조물 생성
+    const vinylMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe, transparent: true, opacity: 0.55, roughness: 0.2, metalness: 0.1, side: THREE.DoubleSide
+    });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x64748b });
+
+    // 단계 1: 바닥 프레임
+    const stage1 = new THREE.Mesh(new THREE.BoxGeometry(5, 0.2, 6), frameMat);
+    stage1.position.y = 0.1;
+    stage1.visible = false;
+    baseGroup.add(stage1);
+
+    // 단계 2: 아치형 뼈대
+    const stage2 = new THREE.Group();
+    for (let z = -2.5; z <= 2.5; z += 1.25) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.08, 8, 24, Math.PI), frameMat);
+      arch.position.set(0, 0.2, z);
+      stage2.add(arch);
+    }
+    stage2.visible = false;
+    baseGroup.add(stage2);
+
+    // 단계 3: 반투명 비닐 덮개
+    const stage3 = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.42, 2.42, 5.8, 24, 1, true, 0, Math.PI),
+      vinylMat
+    );
+    stage3.rotation.z = Math.PI / 2;
+    stage3.rotation.y = Math.PI / 2;
+    stage3.position.y = 0.2;
+    stage3.visible = false;
+    baseGroup.add(stage3);
+
+    // 단계 4: 내부 농작물/설비 & 조명
+    const stage4 = new THREE.Group();
+    for (let x = -1.2; x <= 1.2; x += 1.2) {
+      for (let z = -2; z <= 2; z += 1) {
+        const plant = new THREE.Mesh(
+          new THREE.ConeGeometry(0.35, 0.8, 8),
+          new THREE.MeshStandardMaterial({ color: 0x15803d })
+        );
+        plant.position.set(x, 0.6, z);
+        stage4.add(plant);
+      }
+    }
+    stage4.visible = false;
+    baseGroup.add(stage4);
+
+    const stages = [stage1, stage2, stage3, stage4];
+    const stageCosts = [3, 5, 8, 10];
+
+    // 7. 게임 상태 및 키보드 입력
+    let plasticCount = 0;
+    let currentStage = 0;
+    let stageProgress = 0;
+    let collectTimer = 0;
+    let buildTimer = 0;
+    let camZoom = 14;
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    function showToast(text) {
+      const el = document.getElementById('msg');
+      el.innerText = text;
+      el.style.opacity = 1;
+      clearTimeout(el.timer);
+      el.timer = setTimeout(() => { el.style.opacity = 0; }, 2200);
+    }
+
+    function updateUI() {
+      document.getElementById('plastic').innerText = plasticCount;
+      document.getElementById('stage').innerText = `${currentStage} / 4` +
+        (currentStage < 4 ? ` (필요 비닐: ${stageCosts[currentStage] - stageProgress}개)` : ' (완공!)');
+    }
+    updateUI();
+
+    // 8. 메인 루프
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      // 이동 처리
+      const speed = 8 * dt;
+      let dx = 0, dz = 0;
+      if (keys['KeyW'] || keys['ArrowUp']) dz -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) dz += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+
+      if (dx !== 0 || dz !== 0) {
+        const len = Math.hypot(dx, dz);
+        player.position.x += (dx / len) * speed;
+        player.position.z += (dz / len) * speed;
+        player.rotation.y = Math.atan2(dx, dz);
+      }
+
+      // 줌 조절
+      if (keys['KeyQ']) camZoom = Math.max(8, camZoom - 10 * dt);
+      if (keys['KeyE']) camZoom = Math.min(24, camZoom + 10 * dt);
+
+      // 비닐 채집 구역 체크
+      if (player.position.distanceTo(spawnerPos) < 2.2) {
+        collectTimer += dt;
+        if (collectTimer >= 0.45 && plasticCount < 15) {
+          collectTimer = 0;
+          plasticCount++;
+          updateBackpack(plasticCount);
+          updateUI();
+        }
+      } else {
+        collectTimer = 0;
+      }
+
+      // 기지 건설 구역 체크
+      if (currentStage < 4 && player.position.distanceTo(buildPos) < 2.5 && plasticCount > 0) {
+        buildTimer += dt;
+        if (buildTimer >= 0.25) {
+          buildTimer = 0;
+          plasticCount--;
+          stageProgress++;
+          updateBackpack(plasticCount);
+
+          if (stageProgress >= stageCosts[currentStage]) {
+            stages[currentStage].visible = true;
+            currentStage++;
+            stageProgress = 0;
+            showToast(currentStage === 4 ? '🎉 비닐 기지 완공 완료!' : `✨ ${currentStage}단계 건설 완료!`);
+          }
+          updateUI();
+        }
+      } else {
+        buildTimer = 0;
+      }
+
+      // 카메라 추적
+      camera.position.set(player.position.x, camZoom, player.position.z + camZoom * 0.9);
+      camera.lookAt(player.position.x, 1, player.position.z);
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  </script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>play games — 다크 게임 포털</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Noto Sans KR', sans-serif; }
+    body { background-color: #090d16; color: #f1f5f9; margin: 0; overflow-x: hidden; }
+    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.16); }
+    .game-card { transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+    .game-card:hover { transform: translateY(-4px); border-color: rgba(56, 189, 248, 0.55); box-shadow: 0 12px 30px rgba(0,0,0,0.45); }
+    .kakao-me { background: #fee500; color: #191919; border-radius: 14px 4px 14px 14px; }
+    .kakao-other { background: #1e293b; color: #f8fafc; border-radius: 4px 14px 14px 14px; border: 1px solid rgba(148,163,184,0.18); }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 상단 네비게이션 -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800 px-4 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-xl shadow-lg">🎮</div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-black tracking-tight text-white leading-none">play games</h1>
+          <span id="online-badge" class="text-[11px] text-emerald-400 font-semibold">● 연결 확인 중...</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- playing coin 지갑 -->
+        <div class="flex items-center gap-1.5 bg-slate-900 border border-amber-400/40 rounded-full px-3 py-1.5">
+          <span class="text-base">🪙</span>
+          <span id="coin-balance" class="font-black text-amber-300 text-sm sm:text-base">100</span>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">playing coin</span>
+        </div>
+
+        <!-- 닉네임 버튼 -->
+        <button onclick="openNicknameModal()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-200 transition">
+          👤 <span id="nickname-display">닉네임 설정</span>
+        </button>
+
+        <!-- 전체 채팅 토글 -->
+        <button onclick="toggleChat(true)" class="relative bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-black rounded-full px-3.5 py-1.5 text-xs sm:text-sm shadow-lg transition">
+          💬 전체 채팅
+          <span id="chat-unread" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center">!</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 로비 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+    <!-- 카테고리 필터 -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div class="flex flex-wrap gap-2" id="category-filters">
+        <button data-cat="all" class="cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-sky-500 text-slate-950">전체 (10)</button>
+        <button data-cat="시뮬레이션" class="cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">시뮬레이션</button>
+        <button data-cat="액션" class="cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">액션/어드벤처</button>
+        <button data-cat="슈팅" class="cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">슈팅/디펜스</button>
+        <button data-cat="아케이드" class="cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700">아케이드</button>
+      </div>
+      <div class="text-xs text-slate-400">
+        🏆 게임에서 승리하면 <b class="text-amber-300">playing coin</b>을 획득하고 게임 내 상점에서 사용할 수 있습니다.
+      </div>
+    </div>
+
+    <!-- 게임 그리드 -->
+    <div id="game-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+  </main>
+
+  <!-- 게임 플레이 모달 (iframe) -->
+  <div id="player-modal" class="hidden fixed inset-0 z-40 bg-slate-950 flex flex-col">
+    <div class="glass border-b border-slate-800 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <button onclick="closeGame()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold px-3 py-1.5 rounded-lg border border-slate-700 shrink-0">
+          ← 로비
+        </button>
+        <span id="active-game-title" class="font-black text-sm sm:text-base text-white truncate">게임</span>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div class="bg-slate-900 border border-amber-400/40 rounded-lg px-2.5 py-1 text-xs sm:text-sm font-black text-amber-300">
+          🪙 <span id="modal-coin-balance">100</span>
+        </div>
+        <button onclick="openShopModal()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm px-3 py-1.5 rounded-lg">
+          🛒 코인 상점
+        </button>
+        <button onclick="claimWinReward()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm px-3 py-1.5 rounded-lg" title="게임 클리어/승리 시 보상을 받습니다">
+          🏆 승리 보상
+        </button>
+        <button onclick="toggleChat(true)" class="bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-black text-xs sm:text-sm px-2.5 py-1.5 rounded-lg">
+          💬
+        </button>
+      </div>
+    </div>
+
+    <iframe id="game-iframe" class="w-full flex-1 border-0 bg-black" allow="autoplay; fullscreen"></iframe>
+  </div>
+
+  <!-- 인게임 playing coin 상점 모달 -->
+  <div id="shop-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-md w-full p-5 border border-amber-400/40">
+      <div class="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+        <h2 class="text-lg font-black text-amber-300">🛒 playing coin 상점</h2>
+        <button onclick="closeShopModal()" class="text-slate-400 hover:text-white font-bold px-2 py-1">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-4">보유 중인 <b class="text-amber-300">playing coin</b>으로 현재 게임의 특별 아이템을 구매할 수 있습니다.</p>
+      <div id="shop-items" class="space-y-2.5"></div>
+    </div>
+  </div>
+
+  <!-- 카카오톡 스타일 실시간 전체 채팅 드로어 -->
+  <aside id="chat-drawer" class="fixed top-0 right-0 h-full w-full sm:w-[370px] z-50 bg-[#111827] border-l border-slate-800 shadow-2xl transform translate-x-full transition-transform duration-200 flex flex-col">
+    <div class="bg-[#192235] border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div>
+        <div class="font-black text-base text-white flex items-center gap-2">
+          💬 play games 전체 채팅방
+        </div>
+        <div id="chat-status" class="text-[11px] text-slate-400 mt-0.5">서버 연결 대기 중...</div>
+      </div>
+      <button onclick="toggleChat(false)" class="bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg px-2.5 py-1 text-sm font-bold">✕</button>
+    </div>
+
+    <div id="chat-messages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#0f1626]"></div>
+
+    <form id="chat-form" class="p-3 bg-[#192235] border-t border-slate-800 flex gap-2">
+      <input id="chat-input" type="text" maxlength="300" autocomplete="off" placeholder="메시지를 입력하세요..."
+        class="flex-1 bg-slate-900 border border-slate-700 focus:border-yellow-400 rounded-xl px-3.5 py-2 text-sm text-white outline-none" />
+      <button type="submit" class="bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-black px-4 py-2 rounded-xl text-sm shrink-0">전송</button>
+    </form>
+  </aside>
+
+  <!-- 닉네임 설정 모달 -->
+  <div id="nickname-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-sm w-full p-6 text-center border border-sky-500/40">
+      <div class="text-4xl mb-2">🎮</div>
+      <h2 class="text-xl font-black text-white mb-1">play games 입장</h2>
+      <p class="text-xs text-slate-400 mb-4">채팅과 playing coin 저장에 사용할 닉네임을 입력하세요.</p>
+      <input id="nickname-input" type="text" maxlength="20" placeholder="닉네임 (최대 20자)"
+        class="w-full bg-slate-900 border border-slate-700 focus:border-sky-400 rounded-xl px-4 py-2.5 text-center font-bold text-white outline-none mb-3" />
+      <button onclick="saveNickname()" class="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-sm">시작하기</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // [설정] Render에 백엔드를 배포한 뒤 아래 주소를 본인 서버 URL로 변경하세요!
+    // 예: const SERVER_URL = 'https://play-games-server.onrender.com';
+    // =========================================================================
+    const SERVER_URL = '';
+
+    const GAMES = [
+      { id: 'vinyl_base', title: '3D 비닐 기지 건설', file: 'games/vinyl_base.html', cat: '시뮬레이션', icon: '📦', desc: '비닐 롤을 채집해 4단계 3D 기지를 완공하는 건설 시뮬레이션' },
+      { id: 'secret_base', title: '시크릿 베이스 타이쿤 3D', file: 'games/secret_base.html', cat: '시뮬레이션', icon: '🕵️', desc: '지하 벙커 생산 라인을 확장하고 스파이를 막아내는 3D 타이쿤' },
+      { id: 'spadium24', title: '스파디움24 힐링 타이쿤', file: 'games/spadium24.html', cat: '시뮬레이션', icon: '♨️', desc: '찜질방 경영과 엄마를 피해 비밀의 방을 찾는 3D 탐험 게임' },
+      { id: 'robot_engineer', title: '로봇 엔지니어의 이중생활', file: 'games/robot_engineer.html', cat: '시뮬레이션', icon: '🤖', desc: '회사에서 돈을 벌어 차고에서 나만의 로봇을 조립하고 테스트' },
+      { id: 'voxel_sandbox', title: '마인크래프트 3D 샌드박스', file: 'games/voxel_sandbox.html', cat: '시뮬레이션', icon: '⛏️', desc: '3D 복셀 월드를 자유롭게 탐험하고 블록을 채굴·건축하는 샌드박스' },
+      { id: 'spiderman_3d', title: '스파이더맨 3D 오픈월드', file: 'games/spiderman_3d.html', cat: '액션', icon: '🕷️', desc: '뉴욕 도심을 웹 스윙으로 활강하며 악당을 제압하는 3D 액션' },
+      { id: 'angry_gorilla', title: '화난 고릴라와 싸우기 3D', file: 'games/angry_gorilla.html', cat: '액션', icon: '🦍', desc: '동물원에서 탈출한 화난 고릴라와 격돌하는 3D 대전 액션' },
+      { id: 'space_typing', title: '한글 우주 방어대 타자 디펜스', file: 'games/space_typing.html', cat: '슈팅', icon: '🚀', desc: '떨어지는 운석을 한글 타자로 요격해 기지를 지키는 디펜스' },
+      { id: 'city_sniper', title: '도시의 명사수: 도둑 검거', file: 'games/city_sniper.html', cat: '슈팅', icon: '🎯', desc: '스코프로 도심을 탐색해 도주하는 도둑을 검거하는 저격 게임' },
+      { id: 'super_claw', title: 'SUPER CLAW 3D 인형 뽑기', file: 'games/super_claw.html', cat: '아케이드', icon: '🧸', desc: '레이저 조준점과 3D 시점 전환으로 6종 인형을 수집하는 아케이드' }
+    ];
+
+    const SHOP_ITEMS = [
+      { id: 'speed_boost', name: '⚡ 스피드 부스터', desc: '이동/작업 속도 강화 아이템 적용', price: 20 },
+      { id: 'resource_pack', name: '💰 게임 재화 지원팩', desc: '현재 게임 내 보너스 재화/포인트 지급', price: 30 },
+      { id: 'shield_heal', name: '🛡️ 체력 회복 & 실드', desc: '위기 상황에서 체력 회복 및 방어 버프', price: 40 },
+      { id: 'vip_gold', name: '👑 VIP 황금 스킨권', desc: '특별 효과 및 프리미엄 혜택 활성화', price: 50 }
+    ];
+
+    let myNickname = localStorage.getItem('pg_nickname') || '';
+    let myCoins = parseInt(localStorage.getItem('pg_coins') || '100', 10);
+    let activeGame = null;
+    let chatOpen = false;
+    let socket = null;
+    let lastWinClaim = 0;
+
+    // 1. UI 업데이트 함수
+    function updateCoinUI(val) {
+      myCoins = val;
+      localStorage.setItem('pg_coins', String(myCoins));
+      document.getElementById('coin-balance').textContent = myCoins.toLocaleString();
+      document.getElementById('modal-coin-balance').textContent = myCoins.toLocaleString();
+    }
+
+    function updateChatStatus(text) {
+      document.getElementById('chat-status').textContent = text;
+    }
+
+    // 2. 게임 카드 렌더링
+    function renderGames(filter = 'all') {
+      const grid = document.getElementById('game-grid');
+      grid.innerHTML = '';
+      const list = filter === 'all' ? GAMES : GAMES.filter(g => g.cat === filter);
+
+      list.forEach(g => {
+        const card = document.createElement('div');
+        card.className = 'game-card glass rounded-2xl p-4 flex flex-col justify-between cursor-pointer';
+        card.onclick = () => launchGame(g);
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-2xl">${g.icon}</div>
+              <span class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-sky-300 border border-slate-700">${g.cat}</span>
+            </div>
+            <h3 class="font-black text-base text-white mb-1">${g.title}</h3>
+            <p class="text-xs text-slate-400 leading-relaxed mb-4">${g.desc}</p>
+          </div>
+          <button class="w-full py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500 hover:text-slate-950 text-sky-300 font-black text-xs border border-sky-500/40 transition">
+            ▶ 플레이하기
+          </button>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    document.querySelectorAll('.cat-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.cat-btn').forEach(b => {
+          b.className = 'cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-slate-800 text-slate-300 hover:bg-slate-700';
+        });
+        btn.className = 'cat-btn px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-sky-500 text-slate-950';
+        renderGames(btn.dataset.cat);
+      });
+    });
+
+    // 3. 게임 실행 / 종료
+    function launchGame(game) {
+      activeGame = game;
+      document.getElementById('active-game-title').textContent = `${game.icon} ${game.title}`;
+      const iframe = document.getElementById('game-iframe');
+      iframe.src = game.file;
+      document.getElementById('player-modal').classList.remove('hidden');
+      iframe.onload = () => {
+        try { iframe.contentWindow.focus(); } catch (e) {}
+        iframe.contentWindow.postMessage({ type: 'COIN_SYNC', ok: true, coins: myCoins }, '*');
+      };
+    }
+
+    function closeGame() {
+      document.getElementById('player-modal').classList.add('hidden');
+      document.getElementById('game-iframe').src = 'about:blank';
+      activeGame = null;
+    }
+
+    // 4. 인게임 코인 상점 & 승리 보상
+    function openShopModal() {
+      const container = document.getElementById('shop-items');
+      container.innerHTML = '';
+      SHOP_ITEMS.forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'bg-slate-900/90 border border-slate-700 rounded-xl p-3 flex items-center justify-between gap-3';
+        row.innerHTML = `
+          <div>
+            <div class="font-bold text-sm text-white">${item.name}</div>
+            <div class="text-[11px] text-slate-400">${item.desc}</div>
+          </div>
+          <button onclick="buyShopItem('${item.id}')" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-3 py-2 rounded-lg shrink-0">
+            🪙 ${item.price}
+          </button>
+        `;
+        container.appendChild(row);
+      });
+      document.getElementById('shop-modal').classList.remove('hidden');
+    }
+
+    function closeShopModal() {
+      document.getElementById('shop-modal').classList.add('hidden');
+    }
+
+    function buyShopItem(itemId) {
+      const item = SHOP_ITEMS.find(i => i.id === itemId);
+      if (!item) return;
+      if (myCoins < item.price) {
+        alert('playing coin이 부족합니다!');
+        return;
+      }
+      requestCoinUpdate(-item.price, item.name);
+      const iframe = document.getElementById('game-iframe');
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ type: 'SHOP_ITEM_APPLIED', item: item.name, itemId: item.id }, '*');
+      }
+      closeShopModal();
+    }
+
+    function claimWinReward() {
+      const now = Date.now();
+      if (now - lastWinClaim < 15000) {
+        alert('승리 보상은 15초마다 수령할 수 있습니다.');
+        return;
+      }
+      lastWinClaim = now;
+      requestCoinUpdate(50, activeGame ? activeGame.title : '게임 승리');
+    }
+
+    function requestCoinUpdate(delta, reason) {
+      if (socket && socket.connected && myNickname) {
+        socket.emit('coin:update', { delta, reason });
+      } else {
+        // 서버 미연결 시 로컬 저장소 폴백
+        if (myCoins + delta < 0) {
+          alert('playing coin이 부족합니다.');
+          return;
+        }
+        updateCoinUI(myCoins + delta);
+        if (delta >= 50) {
+          appendChatBubble({
+            nickname: 'SYSTEM',
+            message: `🎉 ${myNickname || '게스트'}님이 [${reason}]에서 +${delta} playing coin을 획득했습니다!`,
+            is_system: true,
+            created_at: new Date().toISOString()
+          }, false);
+        }
+        const iframe = document.getElementById('game-iframe');
+        if (iframe && iframe.contentWindow) {
+          iframe.contentWindow.postMessage({ type: 'COIN_SYNC', ok: true, coins: myCoins, delta, reason }, '*');
+        }
+      }
+    }
+
+    // iframe(게임) -> 포털 메시지 브리지
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data) return;
+      if (data.type === 'EARN_COIN') {
+        requestCoinUpdate(Math.abs(data.amount || 0), data.game || '게임');
+      } else if (data.type === 'SPEND_COIN') {
+        requestCoinUpdate(-Math.abs(data.amount || 0), data.item || '아이템');
+      } else if (data.type === 'GET_COIN' && event.source) {
+        event.source.postMessage({ type: 'COIN_SYNC', ok: true, coins: myCoins }, '*');
+      }
+    });
+
+    // 5. 카카오톡 스타일 채팅 UI
+    function toggleChat(open) {
+      chatOpen = open;
+      const drawer = document.getElementById('chat-drawer');
+      drawer.style.transform = open ? 'translateX(0)' : 'translateX(100%)';
+      if (open) {
+        document.getElementById('chat-unread').classList.add('hidden');
+        scrollToBottom();
+      }
+    }
+
+    function formatTime(iso) {
+      const d = iso ? new Date(iso) : new Date();
+      return d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function appendChatBubble(msg, isMe) {
+      const box = document.getElementById('chat-messages');
+      const wrap = document.createElement('div');
+
+      if (msg.is_system) {
+        wrap.className = 'flex justify-center my-1';
+        wrap.innerHTML = `<span class="bg-slate-800/90 text-amber-300 text-[11px] font-semibold px-3 py-1 rounded-full border border-slate-700">${escapeHtml(msg.message)}</span>`;
+      } else if (isMe) {
+        wrap.className = 'flex justify-end items-end gap-1.5';
+        wrap.innerHTML = `
+          <span class="text-[10px] text-slate-500 shrink-0">${formatTime(msg.created_at)}</span>
+          <div class="kakao-me px-3.5 py-2 text-sm font-medium max-w-[75%] break-words shadow">${escapeHtml(msg.message)}</div>
+        `;
+      } else {
+        wrap.className = 'flex flex-col items-start';
+        wrap.innerHTML = `
+          <span class="text-[11px] text-slate-400 font-bold mb-1 ml-1">${escapeHtml(msg.nickname)}</span>
+          <div class="flex items-end gap-1.5 max-w-[85%]">
+            <div class="kakao-other px-3.5 py-2 text-sm max-w-full break-words shadow">${escapeHtml(msg.message)}</div>
+            <span class="text-[10px] text-slate-500 shrink-0">${formatTime(msg.created_at)}</span>
+          </div>
+        `;
+      }
+
+      box.appendChild(wrap);
+      scrollToBottom();
+      if (!chatOpen && !isMe) {
+        document.getElementById('chat-unread').classList.remove('hidden');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function scrollToBottom() {
+      const box = document.getElementById('chat-messages');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      if (!myNickname) {
+        openNicknameModal();
+        return;
+      }
+
+      if (socket && socket.connected) {
+        socket.emit('chat:send', text);
+      } else {
+        appendChatBubble({ nickname: myNickname, message: text, is_system: false, created_at: new Date().toISOString() }, true);
+      }
+      input.value = '';
+    });
+
+    // 6. 닉네임 관리 & Socket.IO 연결
+    function openNicknameModal() {
+      document.getElementById('nickname-input').value = myNickname;
+      document.getElementById('nickname-modal').classList.remove('hidden');
+      document.getElementById('nickname-input').focus();
+    }
+
+    function saveNickname() {
+      const val = document.getElementById('nickname-input').value.trim().slice(0, 20);
+      if (!val) return alert('닉네임을 입력해 주세요.');
+      myNickname = val;
+      localStorage.setItem('pg_nickname', myNickname);
+      document.getElementById('nickname-display').textContent = myNickname;
+      document.getElementById('nickname-modal').classList.add('hidden');
+      if (socket && socket.connected) {
+        socket.emit('user:join', myNickname);
+      }
+    }
+
+    function initSocket() {
+      if (!SERVER_URL) {
+        document.getElementById('online-badge').textContent = '● 로컬 미리보기 모드';
+        updateChatStatus('⚪ SERVER_URL 미설정 (Render 배포 후 index.html에 입력)');
+        appendChatBubble({
+          nickname: 'SYSTEM',
+          message: '현재 로컬 미리보기 모드입니다. Render 서버 배포 후 index.html 상단의 SERVER_URL을 입력하면 실시간 멀티 채팅이 작동합니다.',
+          is_system: true,
+          created_at: new Date().toISOString()
+        }, false);
+        return;
+      }
+
+      socket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
+
+      socket.on('connect', () => {
+        updateChatStatus('🟢 실시간 채팅 연결됨 (Neon DB 동기화)');
+        if (myNickname) socket.emit('user:join', myNickname);
+      });
+
+      socket.on('connect_error', () => {
+        document.getElementById('online-badge').textContent = '● 서버 깨우는 중...';
+        updateChatStatus('🟡 Render 무료 서버를 깨우는 중... (최대 30~50초 소요)');
+      });
+
+      socket.on('user:init', ({ nickname, coins, history }) => {
+        myNickname = nickname;
+        updateCoinUI(coins);
+        document.getElementById('chat-messages').innerHTML = '';
+        history.forEach(msg => appendChatBubble(msg, msg.nickname === myNickname));
+      });
+
+      socket.on('chat:new', (msg) => {
+        appendChatBubble(msg, msg.nickname === myNickname);
+      });
+
+      socket.on('online:count', (count) => {
+        document.getElementById('online-badge').textContent = `● ${count}명 실시간 접속 중`;
+      });
+
+      socket.on('coin:result', (res) => {
+        const iframe = document.getElementById('game-iframe');
+        if (res.ok) {
+          updateCoinUI(res.coins);
+        } else {
+          alert(res.reason || 'playing coin이 부족합니다.');
+        }
+        if (iframe && iframe.contentWindow) {
+          iframe.contentWindow.postMessage({ type: 'COIN_SYNC', ...res }, '*');
+        }
+      });
+    }
+
+    // 초기화
+    renderGames('all');
+    updateCoinUI(myCoins);
+    if (myNickname) {
+      document.getElementById('nickname-display').textContent = myNickname;
+    } else {
+      openNicknameModal();
+    }
+    initSocket();
+  </script>
+</body>
+</html>

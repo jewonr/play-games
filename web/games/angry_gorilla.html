@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>화난 고릴라와 싸우기 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; font-family: 'Noto Sans KR', sans-serif; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; }
+        #canvas-container, canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+        .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.16); }
+        @keyframes popUp { 0% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -45px); } }
+        .dmg-pop { position: fixed; font-weight: 900; pointer-events: none; z-index: 30; text-shadow: 0 2px 5px #000; animation: popUp 0.8s forwards; }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <!-- HUD -->
+    <div class="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <!-- 플레이어 상태 -->
+            <div class="glass rounded-2xl p-3 text-white w-64">
+                <div class="flex justify-between text-xs font-bold mb-1">
+                    <span>🥊 사파리 격투가 (Lv.<span id="atk-lv">1</span>)</span>
+                    <span id="zone-txt" class="text-emerald-300 truncate max-w-[125px]">중앙 광장</span>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-3 overflow-hidden relative">
+                    <div id="p-hp-bar" class="bg-emerald-500 h-full transition-all" style="width:100%"></div>
+                    <span id="p-hp-txt" class="absolute inset-0 flex items-center justify-center text-[10px] font-black">100/100</span>
+                </div>
+            </div>
+
+            <!-- 탈출한 고릴라 보스 (HP 50) -->
+            <div class="glass rounded-2xl p-3 text-white w-72 border-red-500/40">
+                <div class="flex justify-between text-xs font-black text-red-400 mb-1">
+                    <span>🦍 탈출한 화난 고릴라</span>
+                    <span id="boss-dist" class="text-amber-300">거리 --m</span>
+                </div>
+                <div class="w-full bg-slate-900 rounded-full h-3.5 overflow-hidden relative">
+                    <div id="b-hp-bar" class="bg-gradient-to-r from-red-600 to-amber-400 h-full transition-all" style="width:100%"></div>
+                    <span id="b-hp-txt" class="absolute inset-0 flex items-center justify-center text-[10px] font-black">50/50</span>
+                </div>
+            </div>
+
+            <!-- 바나나 & 미니맵 -->
+            <div class="flex items-start gap-2">
+                <div class="glass rounded-2xl px-3 py-2 text-white text-right">
+                    <div class="text-xs text-amber-300 font-black">🍌 <span id="banana-txt">20</span></div>
+                    <button onclick="toggleShop(true)" class="pointer-events-auto mt-1 bg-amber-500/25 border border-amber-400/50 text-amber-200 text-[11px] font-bold px-2.5 py-1 rounded-lg">🏪 바나나 상점</button>
+                </div>
+                <canvas id="minimap" width="104" height="104" class="glass rounded-xl hidden sm:block"></canvas>
+            </div>
+        </div>
+
+        <!-- 상점 입장 프롬프트 -->
+        <div id="shop-prompt" class="hidden self-center pointer-events-auto">
+            <button onclick="toggleShop(true)" class="glass border-2 border-amber-400 px-4 py-2.5 rounded-2xl text-white font-black text-sm">
+                🍌 [E] 바나나 가게 입장 (알바 & 강화)
+            </button>
+        </div>
+
+        <!-- 하단 조작 & 공격 스킬바 -->
+        <div class="flex flex-col items-center gap-1.5">
+            <div class="hidden md:flex gap-2 glass px-3 py-1 rounded-full text-[11px] text-slate-200">
+                <span><b>WASD</b> 이동</span>|<span><b>Shift</b> 질주</span>|<span><b>Space</b> 점프</span>|
+                <span><b>클릭</b> 공격</span>|<span><b>1</b> 발차기</span>|<span><b>2</b> 때리기</span>|<span><b>3</b> 어퍼컷</span>|<span><b>드래그/방향키</b> 회전</span>
+            </div>
+            <div class="flex gap-1.5 pointer-events-auto">
+                <button onclick="attack('basic')" class="glass text-white rounded-xl px-3 py-2 text-xs font-bold">👊 클릭<br>기본공격</button>
+                <button onclick="attack('kick')" class="glass text-sky-300 rounded-xl px-3 py-2 text-xs font-bold border-sky-400/40">🦵 [1]<br>발차기</button>
+                <button onclick="attack('hit')" class="glass text-amber-300 rounded-xl px-3 py-2 text-xs font-bold border-amber-400/40">💥 [2]<br>때리기</button>
+                <button onclick="attack('uppercut')" class="glass text-rose-400 rounded-xl px-3 py-2 text-xs font-bold border-rose-400/40">🔥 [3]<br>어퍼컷</button>
+                <button onclick="jump()" class="glass text-emerald-300 rounded-xl px-3 py-2 text-xs font-bold border-emerald-400/40">🦘 [Space]<br>점프</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 바나나 상점 모달 -->
+    <div id="shop-modal" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-slate-950/75 p-4">
+        <div class="glass rounded-3xl max-w-md w-full p-5 text-white border border-amber-400/50">
+            <div class="flex justify-between items-center mb-3">
+                <h2 class="text-lg font-black text-amber-300">🍌 동물원 바나나 상점</h2>
+                <button onclick="toggleShop(false)" class="px-2.5 py-1 bg-slate-800 rounded-lg font-bold">✕</button>
+            </div>
+            <button onclick="workBanana()" class="w-full py-2.5 mb-3 rounded-xl bg-amber-400 text-slate-950 font-black text-sm">
+                📦 바나나 포장 알바하기 (+5 🍌 즉시 지급)
+            </button>
+            <div class="space-y-2 text-xs">
+                <div class="flex justify-between items-center bg-slate-800/80 p-2.5 rounded-xl">
+                    <span>🥤 바나나 스무디 (체력 100% 회복)</span>
+                    <button onclick="buy('heal')" class="bg-emerald-600 px-3 py-1.5 rounded-lg font-bold">10 🍌</button>
+                </div>
+                <div class="flex justify-between items-center bg-slate-800/80 p-2.5 rounded-xl">
+                    <span>💪 근력 강화 (모든 공격 피해 상승)</span>
+                    <button onclick="buy('atk')" class="bg-sky-600 px-3 py-1.5 rounded-lg font-bold">15 🍌</button>
+                </div>
+                <div class="flex justify-between items-center bg-slate-800/80 p-2.5 rounded-xl">
+                    <span>👟 초고속 사파리 부츠 (이동속도 2배)</span>
+                    <button onclick="buy('boots')" class="bg-cyan-600 px-3 py-1.5 rounded-lg font-bold">25 🍌</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 시작 오버레이 -->
+    <div id="start-modal" class="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-4">
+        <div class="glass rounded-3xl max-w-md w-full p-6 text-center text-white border border-emerald-400/50">
+            <div class="text-5xl mb-2">🦍🏛️🏬</div>
+            <h1 class="text-2xl font-black text-amber-300 mb-2">화난 고릴라와 싸우기 3D</h1>
+            <p class="text-xs sm:text-sm text-slate-200 mb-5 leading-relaxed">
+                우리에서 탈출한 <b>HP 50 화난 고릴라</b>와 싸우세요!<br>
+                초대형 동물원, <b>계단 3층 건물, 야외 수영장, 초대형 쇼핑몰</b>을 탐험하고 물체에 부딪히면 통통 튕겨나갑니다!
+            </p>
+            <button onclick="startGame()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-amber-400 text-slate-950 font-black">
+                게임 시작하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 1. 기본 상태 & 설정
+        const HALF = 3600;
+        const st = {
+            run: false, shop: false, bananas: 20,
+            p: { hp: 100, maxHp: 100, atkLv: 1, speed: 68, jump: 24, vx: 0, vy: 0, vz: 0, ground: true, water: false, yaw: Math.PI, inv: 0, anim: '', animT: 0, cd: {} },
+            b: { hp: 50, maxHp: 50, lv: 1, vy: 0, cd: 0, target: new THREE.Vector3(0, 0, -250) },
+            cam: { yaw: 0, pitch: 0.35, dist: 16, drag: false, lx: 0, ly: 0 },
+            keys: {}
+        };
+
+        // 2. Three.js 씬 & 조명
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb);
+        scene.fog = new THREE.FogExp2(0x87ceeb, 0.00035);
+        const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 4000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x365314, 0.9));
+        const sun = new THREE.DirectionalLight(0xfffbeb, 1.1);
+        sun.position.set(120, 220, 120);
+        sun.castShadow = true;
+        scene.add(sun);
+
+        // 충돌체 & 걸을 수 있는 바닥(계단/층) 배열
+        const colliders = [], floors = [], zones = [], shops = [new THREE.Vector3(0, 0, 3)];
+        const mat = (c, op = 1) => new THREE.MeshStandardMaterial({ color: c, transparent: op < 1, opacity: op, roughness: 0.75 });
+        const box = (w, h, d, c, x, y, z, col = false, op = 1) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c, op));
+            m.position.set(x, y, z);
+            m.receiveShadow = m.castShadow = true;
+            scene.add(m);
+            if (col) colliders.push({ x1: x - w/2, x2: x + w/2, z1: z - d/2, z2: z + d/2, y1: y - h/2, y2: y + h/2 });
+            return m;
+        };
+
+        // 3. 초대형 동물원 지형, 도로, 중앙 바나나 가게, 동물 우리
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), mat(0x3f7d20));
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // 산책로 & 중앙 광장
+        box(44, 0.1, 4600, 0x94a3b8, 0, 0.05, 300);
+        box(2200, 0.1, 36, 0x94a3b8, 0, 0.05, -450);
+        box(1800, 0.1, 36, 0x94a3b8, 0, 0.05, 140);
+        box(130, 0.12, 130, 0xcbd5e1, 0, 0.06, 0);
+
+        // 중앙 바나나 가게
+        box(7, 1.4, 2.6, 0xd97706, 0, 0.7, -2, true);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(5.5, 2.5, 4), mat(0xfacc15));
+        roof.position.set(0, 4.8, -1.5); roof.rotation.y = Math.PI / 4;
+        scene.add(roof);
+
+        // 5대 동물 우리 (점프해서 입장 가능, 고릴라 우리는 파손됨)
+        const enclosures = [
+            { name: '🦍 파손된 고릴라관', x: 0, z: -1150,
+<script src="../pg-sdk.js"></script>

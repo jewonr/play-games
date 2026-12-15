@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>도시의 명사수: 도둑 검거 작전</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090d16;
+            font-family: 'Noto Sans KR', sans-serif;
+            cursor: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* UI 오버레이 시에는 기본 커서 복원 */
+        .ui-interactive {
+            cursor: default !important;
+        }
+        .ui-interactive button, .ui-interactive select {
+            cursor: pointer !important;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 15px rgba(59, 130, 246, 0.5); }
+            50% { box-shadow: 0 0 28px rgba(59, 130, 246, 0.9); }
+        }
+        .btn-glow {
+            animation: pulse-glow 2s infinite;
+        }
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(0.9); opacity: 1; }
+            100% { transform: translateY(-45px) scale(1.1); opacity: 0; }
+        }
+        .floating-badge {
+            animation: floatUp 1s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 상단 HUD (게임 진행 중 표시) -->
+    <div id="hud" class="hidden pointer-events-none fixed top-0 left-0 w-full p-4 md:p-6 flex flex-wrap justify-between items-start gap-3 z-20">
+        <!-- 좌측: 점수 및 검거 현황 -->
+        <div class="flex flex-wrap items-center gap-2 md:gap-4 bg-slate-900/80 backdrop-blur-md border border-slate-700/70 px-4 py-2.5 rounded-2xl shadow-xl text-white">
+            <div class="flex flex-col pr-3 border-r border-slate-700">
+                <span class="text-[11px] text-slate-400 font-semibold">점수</span>
+                <span id="hud-score" class="text-xl md:text-2xl font-black text-amber-400 tracking-tight">0</span>
+            </div>
+            <div class="flex flex-col px-2 border-r border-slate-700">
+                <span class="text-[11px] text-slate-400 font-semibold">검거한 도둑</span>
+                <span id="hud-caught" class="text-lg md:text-xl font-extrabold text-emerald-400">0</span>
+            </div>
+            <div class="flex flex-col px-2 border-r border-slate-700">
+                <span class="text-[11px] text-slate-400 font-semibold">놓친 도둑</span>
+                <span class="text-lg md:text-xl font-extrabold text-rose-400"><span id="hud-escaped">0</span> / <span id="hud-max-escaped">5</span></span>
+            </div>
+            <div class="flex flex-col pl-1">
+                <span class="text-[11px] text-slate-400 font-semibold">명중률</span>
+                <span id="hud-accuracy" class="text-lg md:text-xl font-extrabold text-sky-400">100%</span>
+            </div>
+        </div>
+
+        <!-- 우측: 배율, 탄약, 일시정지/리로드 버튼 -->
+        <div class="flex items-center gap-2 md:gap-3">
+            <!-- 배율 표시 -->
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-700/70 px-3.5 py-2.5 rounded-2xl shadow-xl text-white flex flex-col items-center">
+                <span class="text-[10px] text-slate-400 font-semibold">스코프 배율</span>
+                <span id="hud-zoom" class="text-base md:text-lg font-black text-cyan-400">1.0x 광각</span>
+            </div>
+
+            <!-- 탄약 상태 -->
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-700/70 px-4 py-2.5 rounded-2xl shadow-xl text-white flex flex-col items-end">
+                <div class="flex items-center gap-2">
+                    <span id="reload-indicator" class="hidden text-xs font-bold text-amber-400 animate-pulse">재장전 중...</span>
+                    <span class="text-[11px] text-slate-400 font-semibold">탄약 (R키)</span>
+                </div>
+                <div id="hud-ammo-icons" class="flex items-center gap-1.5 mt-1">
+                    <!-- JS로 총알 아이콘 생성 -->
+                </div>
+            </div>
+
+            <!-- 모바일/마우스용 배율 및 재장전 컨트롤 -->
+            <div class="pointer-events-auto flex flex-col gap-1.5">
+                <button id="btn-toggle-zoom" class="bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-cyan-300 border border-slate-600 px-3 py-1.5 rounded-xl text-xs font-bold shadow-lg transition">
+                    🔍 배율 전환
+                </button>
+                <button id="btn-reload" class="bg-slate-800/90 hover:bg-slate-700 active:scale-95 text-amber-300 border border-slate-600 px-3 py-1.5 rounded-xl text-xs font-bold shadow-lg transition">
+                    🔄 재장전
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 하단 조작 안내 바 -->
+    <div id="bottom-guide" class="hidden pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/75 backdrop-blur-md border border-slate-700/60 px-5 py-2 rounded-full text-slate-300 text-xs md:text-sm font-medium shadow-lg z-20 whitespace-nowrap">
+        <span class="text-amber-400 font-bold">마우스 이동</span> 시야 탐색 &nbsp;|&nbsp;
+        <span class="text-emerald-400 font-bold">좌클릭</span> 저격 &nbsp;|&nbsp;
+        <span class="text-cyan-400 font-bold">우클릭 / Space</span> 스코프 2.5x 확대 &nbsp;|&nbsp;
+        <span class="text-rose-400 font-bold">R</span> 재장전
+    </div>
+
+    <!-- 시작 화면 오버레이 -->
+    <div id="start-screen" class="ui-interactive fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 z-30">
+        <div class="max-w-xl w-full bg-slate-900 border border-slate-700/80 rounded-3xl p-6 md:p-9 shadow-2xl text-white text-center relative overflow-hidden">
+            <div class="inline-block px-3.5 py-1 rounded-full bg-blue-500/20 border border-blue-400/40 text-blue-300 text-xs font-bold mb-3">
+                치안 유지 특수 저격 임무
+            </div>
+            <h1 class="text-3xl md:text-4xl font-black tracking-tight mb-2 bg-gradient-to-r from-white via-sky-200 to-blue-400 bg-clip-text text-transparent">
+                도시의 명사수: 도둑 검거 작전
+            </h1>
+            <p class="text-slate-300 text-sm md:text-base mb-6 leading-relaxed">
+                박물관과 은행 거리를 배회하며 돈자루를 훔쳐 달아나는 도둑들을 스코프로 포착해 검거하세요! 적은 반격하지 않으니 침착하게 조준하세요.
+            </p>
+
+            <!-- 임무 수칙 카드 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left mb-6">
+                <div class="bg-slate-800/80 border border-slate-700/70 p-3.5 rounded-2xl flex items-start gap-3">
+                    <div class="text-2xl">🦹</div>
+                    <div>
+                        <div class="font-bold text-emerald-400 text-sm">검거 대상 (+100점)</div>
+                        <div class="text-xs text-slate-300 mt-0.5">검은 복면, 줄무늬 옷, <span class="text-amber-300 font-semibold">$ 돈자루</span>를 메고 느리게 이동하는 도둑</div>
+                    </div>
+                </div>
+                <div class="bg-slate-800/80 border border-slate-700/70 p-3.5 rounded-2xl flex items-start gap-3">
+                    <div class="text-2xl">🚶</div>
+                    <div>
+                        <div class="font-bold text-rose-400 text-sm">오인 사격 주의 (-50점)</div>
+                        <div class="text-xs text-slate-300 mt-0.5">거리를 산책하는 평범한 시민은 다치지 않도록 주의하세요</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 난이도 선택 -->
+            <div class="mb-7">
+                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">난이도 선택 (도둑 이동 속도)</label>
+                <div class="grid grid-cols-3 gap-2.5" id="difficulty-selector">
+                    <button data-diff="easy" class="diff-btn py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-300 font-bold text-sm hover:bg-slate-700 transition">
+                        쉬움<span class="block text-[11px] font-normal text-slate-400">아주 느림</span>
+                    </button>
+                    <button data-diff="normal" class="diff-btn active py-2.5 px-3 rounded-xl border-2 border-blue-500 bg-blue-600/25 text-white font-bold text-sm transition">
+                        보통<span class="block text-[11px] font-normal text-blue-200">표준 속도</span>
+                    </button>
+                    <button data-diff="hard" class="diff-btn py-2.5 px-3 rounded-xl border border-slate-700 bg-slate-800/70 text-slate-300 font-bold text-sm hover:bg-slate-700 transition">
+                        어려움<span class="block text-[11px] font-normal text-slate-400">약간 빠름</span>
+                    </button>
+                </div>
+            </div>
+
+            <button id="btn-start" class="btn-glow w-full py-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-[0.99] text-white font-black text-lg tracking-wide shadow-xl transition">
+                🎯 작전 개시
+            </button>
+        </div>
+    </div>
+
+    <!-- 게임 종료 결과 화면 -->
+    <div id="gameover-screen" class="hidden ui-interactive fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 z-30">
+        <div class="max-w-md w-full bg-slate-900 border border-slate-700 rounded-3xl p-7 md:p-8 shadow-2xl text-white text-center">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-3xl">
+                🏆
+            </div>
+            <h2 class="text-2xl md:text-3xl font-black mb-1">작전 종료</h2>
+            <p id="gameover-subtitle" class="text-slate-400 text-sm mb-6">도둑 5명이 도시 외곽으로 도주했습니다.</p>
+
+            <div class="bg-slate-800/80 border border-slate-700/70 rounded-2xl p-4 mb-6 space-y-3">
+                <div class="flex justify-between items-center border-b border-slate-700/70 pb-2.5">
+                    <span class="text-slate-400 text-sm font-medium">최종 점수</span>
+                    <span id="final-score" class="text-2xl font-black text-amber-400">0</span>
+                </div>
+                <div class="flex justify-between items-center border-b border-slate-700/70 pb-2.5">
+                    <span class="text-slate-400 text-sm font-medium">검거한 도둑</span>
+                    <span id="final-caught" class="text-lg font-extrabold text-emerald-400">0명</span>
+                </div>
+                <div class="flex justify-between items-center border-b border-slate-700/70 pb-2.5">
+                    <span class="text-slate-400 text-sm font-medium">평균 명중률</span>
+                    <span id="final-accuracy" class="text-lg font-extrabold text-sky-400">0%</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400 text-sm font-medium">최고 연속 검거</span>
+                    <span id="final-streak" class="text-lg font-extrabold text-purple-400">0연속</span>
+                </div>
+            </div>
+
+            <button id="btn-restart" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] text-white font-black text-base shadow-lg transition">
+                🔄 다시 플레이
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * 도시의 명사수: 도둑 검거 작전
+ * - 넓은 파노라마 도시 배경을 마우스로 탐색하며 저격 스코프로 느리게 움직이는 도둑을 검거하는 게임
+ * - Web Audio API를 이용해 외부 사운드 파일 없이 총성, 히트마커, 재장전, 줌 사운드 합성
+ */
+
+// ==================== 1. 오디오 합성기 (Web Audio API) ====================
+class SoundFX {
+    constructor() {
+        this.ctx = null;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioContext();
+        }
+        if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    // 저격총 발사음 (강력한 저음 타격 + 화이트 노이즈 잔향)
+    playSniperShot() {
+        this.init();
+        const now = this.ctx.currentTime;
+
+        // 1) 화이트 노이즈 폭발음
+        const bufferSize = this.ctx.sampleRate * 0.45;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * 0.08));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(3200, now);
+        filter.frequency.exponentialRampToValueAtTime(220, now + 0.4);
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.85, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.42);
+
+        noise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(this.ctx.destination);
+        noise.start(now);
+
+        // 2) 묵직한 저역 펀치감
+        const osc = this.ctx.createOscillator();
+        const oscGain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+
+        oscGain.gain.setValueAtTime(0.9, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+
+        osc.connect(oscGain);
+        oscGain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.22);
+    }
+
+    // 도둑 검거 성공 사운드 (경쾌한 히트마커 + 차임)
+    playHitSuccess() {
+        this.init();
+        const now = this.ctx.currentTime;
+
+        const freqs = [880, 1318.5]; // A5 -> E6
+        freqs.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now + idx * 0.06);
+
+            gain.gain.setValueAtTime(0.28, now + idx * 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.22);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + idx * 0.06);
+            osc.stop(now + idx * 0.06 + 0.24);
+        });
+    }
+
+    // 시민 오인 사격 경고음
+    playCivilianPenalty() {
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.linearRampToValueAtTime(120, now + 0.28);
+
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.31);
+    }
+
+    // 빈 탄창 찰칵 소리
+    playEmptyClick() {
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(950, now);
+        osc.frequency.exponentialRampToValueAtTime(400, now + 0.04);
+
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.05);
+    }
+
+    // 노리쇠 재장전 사운드
+    playReload() {
+        this.init();
+        const now = this.ctx.currentTime;
+        [0, 0.22].forEach((offset, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(i === 0 ? 520 : 740, now + offset);
+            osc.frequency.exponentialRampToValueAtTime(i === 0 ? 320 : 980, now + offset + 0.08);
+
+            gain.gain.setValueAtTime(0.22, now + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.09);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now + offset);
+            osc.stop(now + offset + 0.1);
+        });
+    }
+
+    // 스코프 줌 전환 효과음
+    playZoom(zoomedIn) {
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(zoomedIn ? 420 : 640, now);
+        osc.frequency.exponentialRampToValueAtTime(zoomedIn ? 680 : 380, now + 0.08);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+    }
+}
+
+const sfx = new SoundFX();
+
+// ==================== 2. 게임 설정 및 상태 변수 ====================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// 넓은 파노라마 도시 월드 크기 (화면보다 훨씬 넓어 패닝하며 탐색)
+const WORLD_WIDTH = 2800;
+const WORLD_HEIGHT = 1100;
+
+const DIFFICULTY_CONFIG = {
+    easy:   { speedMin: 26, speedMax: 42, spawnInterval: 3.6, label: '쉬움' },
+    normal: { speedMin: 40, speedMax: 62, spawnInterval: 3.0, label: '보통' },
+    hard:   { speedMin: 58, speedMax: 85, spawnInterval: 2.5, label: '어려움' }
+};
+
+let state = {
+    running: false,
+    difficulty: 'normal',
+    score: 0,
+    caughtCount: 0,
+    escapedCount: 0,
+    maxEscaped: 5,
+    shotsFired: 0,
+    shotsHit: 0,
+    streak: 0,
+    maxStreak: 0,
+
+    // 탄약 및 재장전
+    maxAmmo: 5,
+    ammo: 5,
+    reloading: false,
+    reloadTimer: 0,
+    reloadDuration: 1.15,
+
+    // 스코프 및 카메라 패닝
+    mouseX: window.innerWidth / 2,
+    mouseY: window.innerHeight / 2,
+    camX: WORLD_WIDTH / 2,
+    camY: WORLD_HEIGHT * 0.56,
+    isZoomed: false,
+    currentZoom: 1.0,
+    targetZoom: 1.0,
+
+    // 반동, 호흡 흔들림, 총구 섬광
+    recoilY: 0,
+    recoilX: 0,
+    muzzleFlash: 0,
+    breathTime: 0,
+
+    // 엔티티 목록
+    entities: [],
+    particles: [],
+    floatingTexts: [],
+    shellCasings: [],
+    buildings: [],
+    trees: [],
+    streetlights: [],
+    parkedCars: [],
+    clouds: [],
+
+    spawnTimer: 1.0,
+    lastTime: 0
+};
+
+// ==================== 3. 도시 배경 월드 생성 ====================
+function initCityWorld() {
+    state.buildings = [];
+    state.trees = [];
+    state.streetlights = [];
+    state.parkedCars = [];
+    state.clouds = [];
+
+    // 구름 생성
+    for (let i = 0; i < 10; i++) {
+        state.clouds.push({
+            x: Math.random() * WORLD_WIDTH,
+            y: 70 + Math.random() * 190,
+            scale: 0.7 + Math.random() * 0.8,
+            speed: 6 + Math.random() * 10
+        });
+    }
+
+    // 스카이라인 및 거리 건물 배치 (박물관, 중앙은행, 상점가, 아파트 등)
+    const buildingTemplates = [
+        { name: '시립 미술관', w: 340, h: 330, color: '#cbd5e1', trim: '#94a3b8', roof: '#475569', style: 'museum' },
+        { name: '메트로 은행', w: 300, h: 380, color: '#d6d3d1', trim: '#a8a29e', roof: '#57534e', style: 'bank' },
+        { name: '센트럴 타워', w: 260, h: 460, color: '#93c5fd', trim: '#60a5fa', roof: '#1e3a8a', style: 'modern' },
+        { name: '보석상가', w: 230, h: 270, color: '#fde68a', trim: '#f59e0b', roof: '#78350f', style: 'shop' },
+        { name: '고전 서점', w: 220, h: 290, color: '#fca5a5', trim: '#ef4444', roof: '#7f1d1d', style: 'shop' },
+        { name: '그랜드 호텔', w: 310, h: 410, color: '#e2e8f0', trim: '#94a3b8', roof: '#334155', style: 'classic' },
+        { name: '시계탑 빌딩', w: 250, h: 440, color: '#fed7aa', trim: '#fb923c', roof: '#7c2d12', style: 'classic' },
+        { name: '현대 갤러리', w: 320, h: 310, color: '#bae6fd', trim: '#38bdf8', roof: '#0c4a6e', style: 'museum' }
+    ];
+
+    let curX = 60;
+    let idx = 0;
+    const groundY = 670; // 인도 시작 높이
+
+    while (curX < WORLD_WIDTH - 120) {
+        const tpl = buildingTemplates[idx % buildingTemplates.length];
+        state.buildings.push({
+            ...tpl,
+            x: curX,
+            y: groundY - tpl.h,
+            groundY: groundY
+        });
+        curX += tpl.w + 35; // 건물 사이 골목길 간격
+        idx++;
+    }
+
+    // 가로등 및 가로수 배치
+    for (let x = 140; x < WORLD_WIDTH - 100; x += 260) {
+        state.streetlights.push({ x, y: groundY + 12 });
+        state.trees.push({ x: x + 125, y: groundY + 15, size: 0.85 + Math.random() * 0.3 });
+    }
+
+    // 도로 위 정차된 차량
+    const carColors = ['#ef4444', '#3b82f6', '#eab308', '#f8fafc', '#64748b'];
+    for (let i = 0; i < 6; i++) {
+        state.parkedCars.push({
+            x: 240 + i * 440 + Math.random() * 80,
+            y: 860 + (i % 2) * 55,
+            color: carColors[i % carColors.length],
+            dir: i % 2 === 0 ? 1 : -1
+        });
+    }
+}
+
+// ==================== 4. 도둑 & 시민 캐릭터 생성 ====================
+function spawnPerson(forceThief = false) {
+    const cfg = DIFFICULTY_CONFIG[state.difficulty];
+    // 도둑 비율 약 65%, 시민 비율 약 35%
+    const isThief = forceThief || Math.random() < 0.65;
+
+    const fromLeft = Math.random() < 0.5;
+    const startX = fromLeft ? 30 : WORLD_WIDTH - 30;
+    const dir = fromLeft ? 1 : -1;
+
+    // 인도 레인 (앞줄 / 뒷줄)
+    const laneY = 695 + Math.random() * 85;
+    const baseSpeed = isThief
+        ? cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin)
+        : 32 + Math.random() * 25;
+
+    const civilianShirtColors = ['#3b82f6', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#22c55e'];
+    const hairColors = ['#1e293b', '#78350f', '#d97706', '#475569'];
+
+    state.entities.push({
+        id: Math.random().toString(36).substr(2, 9),
+        isThief,
+        x: startX,
+        y: laneY,
+        dir,
+        speed: baseSpeed,
+        walkPhase: Math.random() * Math.PI * 2,
+        shirtColor: civilianShirtColors[Math.floor(Math.random() * civilianShirtColors.length)],
+        hairColor: hairColors[Math.floor(Math.random() * hairColors.length)],
+        caught: false,
+        caughtTimer: 0,
+        // 히트박스 (몸통 + 머리 + 돈자루)
+        width: 34,
+        height: 76
+    });
+}
+
+// ==================== 5. 입력 및 UI 이벤트 바인딩 ====================
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// 마우스 이동 -> 화면 커서 및 카메라 패닝 목표 업데이트
+window.addEventListener('mousemove', (e) => {
+    state.mouseX = e.clientX;
+    state.mouseY = e.clientY;
+});
+
+// 터치 지원 (모바일/태블릿 드래그 탐색 및 탭 사격)
+let touchMoved = false;
+canvas.addEventListener('touchstart', (e) => {
+    if (!state.running) return;
+    touchMoved = false;
+    const t = e.touches[0];
+    state.mouseX = t.clientX;
+    state.mouseY = t.clientY;
+}, { passive: true });
+
+canvas.addEventListener('touchmove', (e) => {
+    if (!state.running) return;
+    touchMoved = true;
+    const t = e.touches[0];
+    state.mouseX = t.clientX;
+    state.mouseY = t.clientY;
+}, { passive: true });
+
+canvas.addEventListener('touchend', (e) => {
+    if (!state.running) return;
+    if (!touchMoved) {
+        fireShot();
+    }
+});
+
+// 마우스 클릭 (좌클릭 사격, 우클릭 배율 전환)
+window.addEventListener('mousedown', (e) => {
+    if (!state.running) return;
+    // HUD 버튼 클릭 시 중복 발사 방지
+    if (e.target.closest('button')) return;
+
+    if (e.button === 0) {
+        fireShot();
+    } else if (e.button === 2) {
+        toggleZoom();
+    }
+});
+
+// 우클릭 컨텍스트 메뉴 차단
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// 키보드 조작 (Space: 줌, R: 재장전)
+window.addEventListener('keydown', (e) => {
+    if (!state.running) return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        toggleZoom();
+    } else if (e.code === 'KeyR') {
+        startReload();
+    }
+});
+
+// 난이도 버튼 선택
+document.querySelectorAll('.diff-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.diff-btn').forEach(b => {
+            b.classList.remove('active', 'border-2', 'border-blue-500', 'bg-blue-600/25', 'text-white');
+            b.classList.add('border', 'border-slate-700', 'bg-slate-800/70', 'text-slate-300');
+        });
+        btn.classList.remove('border', 'border-slate-700', 'bg-slate-800/70', 'text-slate-300');
+        btn.classList.add('active', 'border-2', 'border-blue-500', 'bg-blue-600/25', 'text-white');
+        state.difficulty = btn.dataset.diff;
+    });
+});
+
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-restart').addEventListener('click', startGame);
+document.getElementById('btn-toggle-zoom').addEventListener('click', toggleZoom);
+document.getElementById('btn-reload').addEventListener('click', startReload);
+
+// ==================== 6. 핵심 게임 액션 (줌, 사격, 재장전) ====================
+function toggleZoom() {
+    state.isZoomed = !state.isZoomed;
+    state.targetZoom = state.isZoomed ? 2.45 : 1.0;
+    sfx.playZoom(state.isZoomed);
+    updateHUD();
+}
+
+function startReload() {
+    if (state.reloading || state.ammo === state.maxAmmo) return;
+    state.reloading = true;
+    state.reloadTimer = state.reloadDuration;
+    sfx.playReload();
+    updateHUD();
+}
+
+function getCrosshairWorldPos() {
+    // 화면 중앙의 스코프 십자선이 가리키는 실제 월드 좌표 계산
+    const swayX = Math.sin(state.breathTime * 1.7) * (state.isZoomed ? 7 : 2.5);
+    const swayY = Math.cos(state.breathTime * 2.3) * (state.isZoomed ? 9 : 3);
+
+    const screenCenterX = canvas.width / 2;
+    const screenCenterY = canvas.height / 2;
+
+    const worldX = state.camX + (swayX + state.recoilX) / state.currentZoom;
+    const worldY = state.camY + (swayY + state.recoilY) / state.currentZoom;
+
+    return { x: worldX, y: worldY, screenX: screenCenterX + swayX + state.recoilX, screenY: screenCenterY + swayY + state.recoilY };
+}
+
+function fireShot() {
+    if (state.reloading) return;
+
+    if (state.ammo <= 0) {
+        sfx.playEmptyClick();
+        startReload();
+        return;
+    }
+
+    // 탄약 소모 및 반동/섬광 연출
+    state.ammo--;
+    state.shotsFired++;
+    state.muzzleFlash = 1.0;
+    state.recoilY = state.isZoomed ? -55 : -24;
+    state.recoilX = (Math.random() - 0.5) * (state.isZoomed ? 24 : 10);
+
+    sfx.playSniperShot();
+
+    // 탄피 배출 애니메이션 추가
+    state.shellCasings.push({
+        x: canvas.width / 2 + 70,
+        y: canvas.height / 2 + 40,
+        vx: 4 + Math.random() * 4,
+        vy: -7 - Math.random() * 4,
+        rot: 0,
+        vRot: 0.25 + Math.random() * 0.2,
+        alpha: 1.0
+    });
+
+    // 조준점 월드 좌표 판정
+    const aim = getCrosshairWorldPos();
+
+    // 앞에 있는 캐릭터(y값이 큰 순서)부터 판정
+    const sorted = [...state.entities].sort((a, b) => b.y - a.y);
+    let hitTarget = null;
+
+    for (const ent of sorted) {
+        if (ent.caught) continue;
+        // 판정 여유 범위 (도둑은 살짝 관대하게 판정하여 쾌적한 저격감 제공)
+        const padX = ent.isThief ? 24 : 16;
+        const topY = ent.y - ent.height - 6;
+        const bottomY = ent.y + 6;
+
+        if (aim.x >= ent.x - padX && aim.x <= ent.x + padX && aim.y >= topY && aim.y <= bottomY) {
+            hitTarget = ent;
+            break;
+        }
+    }
+
+    if (hitTarget) {
+        if (hitTarget.isThief) {
+            // 도둑 검거 성공!
+            hitTarget.caught = true;
+            hitTarget.caughtTimer = 0.75;
+            state.shotsHit++;
+            state.caughtCount++;
+            state.streak++;
+            if (state.streak > state.maxStreak) state.maxStreak = state.streak;
+
+            const bonus = state.streak >= 3 ? 50 : 0;
+            const gained = 100 + bonus;
+            state.score += gained;
+
+            sfx.playHitSuccess();
+            spawnHitParticles(aim.x, aim.y, '#10b981', 18);
+            addFloatingText(hitTarget.x, hitTarget.y - 85, bonus > 0 ? `검거 성공! +${gained} (${state.streak}연속!)` : `검거 성공! +${gained}`, '#34d399');
+        } else {
+            // 시민 오인 사격 감점
+            state.streak = 0;
+            state.score = Math.max(0, state.score - 50);
+            sfx.playCivilianPenalty();
+            spawnHitParticles(aim.x, aim.y, '#f43f5e', 12);
+            addFloatingText(hitTarget.x, hitTarget.y - 85, '시민 오인 사격! -50', '#fb7185');
+            // 놀란 시민이 빠르게 뛰어감
+            hitTarget.speed = 135;
+        }
+    } else {
+        // 빗나감
+        state.streak = 0;
+        spawnHitParticles(aim.x, aim.y, '#cbd5e1', 8);
+    }
+
+    updateHUD();
+
+    // 마지막 탄환 발사 후 자동 재장전
+    if (state.ammo === 0) {
+        setTimeout(() => {
+            if (state.running && state.ammo === 0 && !state.reloading) {
+                startReload();
+            }
+        }, 280);
+    }
+}
+
+function spawnHitParticles(x, y, color, count) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 40 + Math.random() * 140;
+        state.particles.push({
+            x, y,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd - 40,
+            size: 3 + Math.random() * 4,
+            color,
+            life: 0.45 + Math.random() * 0.25,
+            maxLife: 0.7
+        });
+    }
+}
+
+function addFloatingText(x, y, text, color) {
+    state.floatingTexts.push({
+        x, y, text, color,
+        life: 1.15,
+        maxLife: 1.15
+    });
+}
+
+// ==================== 7. 게임 시작 및 HUD 갱신 ====================
+function startGame() {
+    sfx.init();
+    initCityWorld();
+
+    state.running = true;
+    state.score = 0;
+    state.caughtCount = 0;
+    state.escapedCount = 0;
+    state.shotsFired = 0;
+    state.shotsHit = 0;
+    state.streak = 0;
+    state.maxStreak = 0;
+
+    state.ammo = state.maxAmmo;
+    state.reloading = false;
+    state.reloadTimer = 0;
+
+    state.isZoomed = false;
+    state.currentZoom = 1.0;
+    state.targetZoom = 1.0;
+    state.camX = WORLD_WIDTH / 2;
+    state.camY = 620;
+
+    state.entities = [];
+    state.particles = [];
+    state.floatingTexts = [];
+    state.shellCasings = [];
+    state.spawnTimer = 0.5;
+
+    // 초기 도둑 2명과 시민 3명 배치
+    spawnPerson(true);
+    spawnPerson(true);
+    spawnPerson(false);
+    spawnPerson(false);
+    spawnPerson(false);
+
+    // 처음 배치된 인물들은 화면 중앙 부근에 미리 분포시켜 바로 탐색 재미 제공
+    state.entities.forEach((ent, i) => {
+        ent.x = 700 + i * 340;
+    });
+
+    document.getElementById('start-screen').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.add('hidden');
+    document.getElementById('hud').classList.remove('hidden');
+    document.getElementById('bottom-guide').classList.remove('hidden');
+
+    updateHUD();
+    state.lastTime = performance.now();
+    requestAnimationFrame(gameLoop);
+}
+
+function endGame() {
+    state.running = false;
+    document.getElementById('hud').classList.add('hidden');
+    document.getElementById('bottom-guide').classList.add('hidden');
+    document.getElementById('gameover-screen').classList.remove('hidden');
+
+    const acc = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 100;
+    document.getElementById('final-score').textContent = state.score.toLocaleString() + '점';
+    document.getElementById('final-caught').textContent = state.caughtCount + '명';
+    document.getElementById('final-accuracy').textContent = acc + '%';
+    document.getElementById('final-streak').textContent = state.maxStreak + '연속';
+}
+
+function updateHUD() {
+    document.getElementById('hud-score').textContent = state.score.toLocaleString();
+    document.getElementById('hud-caught').textContent = state.caughtCount;
+    document.getElementById('hud-escaped').textContent = state.escapedCount;
+    document.getElementById('hud-max-escaped').textContent = state.maxEscaped;
+
+    const acc = state.shotsFired > 0 ? Math.round((state.shotsHit / state.shotsFired) * 100) : 100;
+    document.getElementById('hud-accuracy').textContent = acc + '%';
+
+    const zoomEl = document.getElementById('hud-zoom');
+    zoomEl.textContent = state.isZoomed ? '2.5x 정밀' : '1.0x 광각';
+    zoomEl.className = state.isZoomed
+        ? 'text-base md:text-lg font-black text-amber-400'
+        : 'text-base md:text-lg font-black text-cyan-400';
+
+    const reloadEl = document.getElementById('reload-indicator');
+    if (state.reloading) {
+        reloadEl.classList.remove('hidden');
+    } else {
+        reloadEl.classList.add('hidden');
+    }
+
+    // 탄약 아이콘 렌더링
+    const ammoContainer = document.getElementById('hud-ammo-icons');
+    ammoContainer.innerHTML = '';
+    for (let i = 0; i < state.maxAmmo; i++) {
+        const bullet = document.createElement('div');
+        const active = i < state.ammo;
+        bullet.className = `w-2.5 h-6 rounded-t-full rounded-b-sm transition-all duration-150 ${
+            active
+                ? 'bg-gradient-to-b from-amber-300 via-amber-500 to-yellow-700 shadow-[0_0_8px_rgba(245,158,11,0.7)]'
+                : 'bg-slate-700/60 border border-slate-600'
+        }`;
+        ammoContainer.appendChild(bullet);
+    }
+}
+
+// ==================== 8. 메인 업데이트 & 렌더링 루프 ====================
+function update(dt) {
+    state.breathTime += dt;
+
+    // 줌 보간
+    state.currentZoom += (state.targetZoom - state.currentZoom) * Math.min(1, dt * 12);
+
+    // 반동 및 섬광 감쇠
+    state.recoilY *= Math.pow(0.03, dt);
+    state.recoilX *= Math.pow(0.03, dt);
+    state.muzzleFlash = Math.max(0, state.muzzleFlash - dt * 8);
+
+    // 재장전 타이머
+    if (state.reloading) {
+        state.reloadTimer -= dt;
+        if (state.reloadTimer <= 0) {
+            state.reloading = false;
+            state.ammo = state.maxAmmo;
+            updateHUD();
+        }
+    }
+
+    // 마우스 위치에 따른 카메라 파노라마 패닝 (마우스 위치 비율을 월드 좌표로 매핑)
+    const normX = Math.max(0, Math.min(1, state.mouseX / canvas.width));
+    const normY = Math.max(0, Math.min(1, state.mouseY / canvas.height));
+
+    const marginX = (canvas.width / 2) / state.currentZoom;
+    const minCamX = Math.min(WORLD_WIDTH / 2, marginX * 0.65);
+    const maxCamX = Math.max(WORLD_WIDTH / 2, WORLD_WIDTH - marginX * 0.65);
+
+    const targetCamX = minCamX + normX * (maxCamX - minCamX);
+    const targetCamY = 360 + normY * 540; // 하늘 위부터 도로 아래까지 시야 조절
+
+    state.camX += (targetCamX - state.camX) * Math.min(1, dt * 7.5);
+    state.camY += (targetCamY - state.camY) * Math.min(1, dt * 7.5);
+
+    // 구름 이동
+    state.clouds.forEach(c => {
+        c.x += c.speed * dt;
+        if (c.x > WORLD_WIDTH + 200) c.x = -200;
+    });
+
+    // 도둑 & 시민 스폰 타이머
+    const cfg = DIFFICULTY_CONFIG[state.difficulty];
+    state.spawnTimer -= dt;
+    if (state.spawnTimer <= 0) {
+        spawnPerson();
+        state.spawnTimer = cfg.spawnInterval * (0.8 + Math.random() * 0.45);
+    }
+
+    // 엔티티 이동 및 탈출 처리
+    for (let i = state.entities.length - 1; i >= 0; i--) {
+        const ent = state.entities[i];
+        if (ent.caught) {
+            ent.caughtTimer -= dt;
+            if (ent.caughtTimer <= 0) {
+                state.entities.splice(i, 1);
+            }
+            continue;
+        }
+
+        ent.x += ent.dir * ent.speed * dt;
+        ent.walkPhase += dt * (ent.speed * 0.14);
+
+        // 화면 반대편 끝 도달 시
+        if ((ent.dir === 1 && ent.x > WORLD_WIDTH + 40) || (ent.dir === -1 && ent.x < -40)) {
+            if (ent.isThief) {
+                state.escapedCount++;
+                state.streak = 0;
+                updateHUD();
+                addFloatingText(
+                    ent.dir === 1 ? WORLD_WIDTH - 140 : 140,
+                    ent.y - 70,
+                    '도둑이 도주했습니다!',
+                    '#f87171'
+                );
+                if (state.escapedCount >= state.maxEscaped) {
+                    endGame();
+                    return;
+                }
+            }
+            state.entities.splice(i, 1);
+        }
+    }
+
+    // 파티클 업데이트
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 280 * dt;
+        p.life -= dt;
+        if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // 플로팅 텍스트 업데이트
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y -= 35 * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+    }
+
+    // 탄피 애니메이션 업데이트
+    for (let i = state.shellCasings.length - 1; i >= 0; i--) {
+        const sc = state.shellCasings[i];
+        sc.x += sc.vx;
+        sc.y += sc.vy;
+        sc.vy += 0.55;
+        sc.rot += sc.vRot;
+        sc.alpha -= dt * 1.4;
+        if (sc.alpha <= 0) state.shellCasings.splice(i, 1);
+    }
+}
+
+// ==================== 9. 렌더링 함수들 ====================
+function drawWorld() {
+    ctx.save();
+
+    // 카메라 변환 (화면 중앙 기준 확대 및 패닝)
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(state.currentZoom, state.currentZoom);
+    ctx.translate(-state.camX, -state.camY);
+
+    // 1) 황혼빛 감성 도시 하늘 그라데이션
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 680);
+    skyGrad.addColorStop(0, '#0f172a');
+    skyGrad.addColorStop(0.45, '#1e3a8a');
+    skyGrad.addColorStop(0.8, '#3b82f6');
+    skyGrad.addColorStop(1, '#93c5fd');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(-500, -300, WORLD_WIDTH + 1000, 1000);
+
+    // 2) 구름 렌더링
+    state.clouds.forEach(c => {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 38 * c.scale, 0, Math.PI * 2);
+        ctx.arc(c.x + 32 * c.scale, c.y - 10 * c.scale, 46 * c.scale, 0, Math.PI * 2);
+        ctx.arc(c.x + 70 * c.scale, c.y, 34 * c.scale, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // 3) 건물들 렌더링
+    state.buildings.forEach(b => {
+        // 건물 본체
+        ctx.fillStyle = b.color;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+
+        // 지붕 장식
+        ctx.fillStyle = b.roof;
+        ctx.fillRect(b.x - 6, b.y - 14, b.w + 12, 14);
+
+        // 박물관/은행 기둥 장식
+        if (b.style === 'museum' || b.style === 'bank') {
+            ctx.beginPath();
+            ctx.moveTo(b.x - 10, b.y - 14);
+            ctx.lineTo(b.x + b.w / 2, b.y - 54);
+            ctx.lineTo(b.x + b.w + 10, b.y - 14);
+            ctx.closePath();
+            ctx.fillStyle = b.trim;
+            ctx.fill();
+
+            // 기둥
+            ctx.fillStyle = '#f8fafc';
+            const cols = 4;
+            for (let c = 0; c < cols; c++) {
+                const cx = b.x + 28 + c * ((b.w - 72) / (cols - 1));
+                ctx.fillRect(cx, b.y + 55, 16, b.h - 55);
+            }
+        } else {
+            // 일반 창문 격자
+            const rows = Math.floor((b.h - 90) / 52);
+            const cols = Math.floor((b.w - 40) / 48);
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const wx = b.x + 26 + c * 48;
+                    const wy = b.y + 56 + r * 52;
+                    const lit = (r + c) % 3 === 0;
+                    ctx.fillStyle = lit ? '#fef08a' : '#334155';
+                    ctx.fillRect(wx, wy, 28, 34);
+                }
+            }
+        }
+
+        // 간판 표지판
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(b.x + b.w / 2 - 68, b.y + 12, 136, 26);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.name, b.x + b.w / 2, b.y + 30);
+
+        // 1층 출입문
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(b.x + b.w / 2 - 24, b.groundY - 58, 48, 58);
+    });
+
+    // 4) 인도 (보도블록) 및 차도 렌더링
+    const sidewalkY = 670;
+    const sidewalkH = 135;
+
+    // 인도 베이스
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(-500, sidewalkY, WORLD_WIDTH + 1000, sidewalkH);
+
+    // 인도 연석
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-500, sidewalkY + sidewalkH - 12, WORLD_WIDTH + 1000, 12);
+
+    // 차도 아스팔트
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-500, sidewalkY + sidewalkH, WORLD_WIDTH + 1000, 450);
+
+    // 차선 중앙선
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([45, 35]);
+    ctx.beginPath();
+    ctx.moveTo(-200, sidewalkY + sidewalkH + 115);
+    ctx.lineTo(WORLD_WIDTH + 200, sidewalkY + sidewalkH + 115);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 5) 가로수 및 가로등 (뒤쪽 배치)
+    state.trees.forEach(t => {
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(t.x - 7, t.y - 55 * t.size, 14, 55 * t.size);
+
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.arc(t.x, t.y - 72 * t.size, 34 * t.size, 0, Math.PI * 2);
+        ctx.arc(t.x - 22 * t.size, t.y - 58 * t.size, 25 * t.size, 0, Math.PI * 2);
+        ctx.arc(t.x + 22 * t.size, t.y - 58 * t.size, 25 * t.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    state.streetlights.forEach(l => {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(l.x - 3, l.y - 135, 6, 135);
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(l.x, l.y - 138, 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 은은한 가로등 불빛
+        const glow = ctx.createRadialGradient(l.x, l.y - 138, 2, l.x, l.y - 138, 65);
+        glow.addColorStop(0, 'rgba(254, 240, 138, 0.35)');
+        glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(l.x, l.y - 138, 65, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // 6) 도둑과 시민들 (y 좌표 기준 깊이 정렬 렌더링)
+    const sortedEntities = [...state.entities].sort((a, b) => a.y - b.y);
+    sortedEntities.forEach(ent => drawPerson(ent));
+
+    // 7) 도로 위 정차 차량
+    state.parkedCars.forEach(car => drawCar(car));
+
+    // 8) 피격 파티클 & 플로팅 텍스트
+    state.particles.forEach(p => {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    state.floatingTexts.forEach(ft => {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ft.life * 1.4);
+        ctx.font = '900 19px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+    });
+
+    ctx.restore();
+}
+
+function drawPerson(ent) {
+    ctx.save();
+    ctx.translate(ent.x, ent.y);
+
+    // 검거 시 살짝 위로 튀어오르며 사라지는 연출
+    if (ent.caught) {
+        const progress = 1 - ent.caughtTimer / 0.75;
+        ctx.globalAlpha = 1 - progress;
+        ctx.translate(0, -progress * 25);
+    }
+
+    // 발밑 그림자
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const swing = Math.sin(ent.walkPhase) * 7;
+    const bob = Math.abs(Math.cos(ent.walkPhase)) * 3;
+
+    // 다리 애니메이션
+    ctx.strokeStyle = ent.isThief ? '#0f172a' : '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(-5, -26 - bob);
+    ctx.lineTo(-5 - swing, -2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(5, -26 - bob);
+    ctx.lineTo(5 + swing, -2);
+    ctx.stroke();
+
+    // 몸통
+    if (ent.isThief) {
+        // 도둑: 흑백 줄무늬 티셔츠
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.roundRect(-12, -54 - bob, 24, 30, 6);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(-12, -49 - bob, 24, 5);
+        ctx.fillRect(-12, -39 - bob, 24, 5);
+        ctx.fillRect(-12, -30 - bob, 24, 4);
+
+        // 등에 멘 큼직한 '$' 돈자루 (한눈에 식별 가능!)
+        const bagX = -ent.dir * 16;
+        ctx.fillStyle = '#fef3c7';
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bagX, -42 - bob, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#b45309';
+        ctx.font = '900 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('$', bagX, -37 - bob);
+    } else {
+        // 일반 시민: 단색 캐주얼 복장
+        ctx.fillStyle = ent.shirtColor;
+        ctx.beginPath();
+        ctx.roundRect(-11, -54 - bob, 22, 30, 6);
+        ctx.fill();
+    }
+
+    // 머리
+    ctx.fillStyle = '#fed7aa';
+    ctx.beginPath();
+    ctx.arc(0, -65 - bob, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (ent.isThief) {
+        // 검은 비니 모자 + 눈가 도둑 안대
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(0, -68 - bob, 11.5, Math.PI, 0);
+        ctx.fill();
+
+        // 눈 마스크
+        ctx.fillRect(-10, -68 - bob, 20, 6);
+        // 흰 눈동자
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(ent.dir > 0 ? 2 : -6, -66 - bob, 4, 2.5);
+    } else {
+        // 시민 헤어스타일
+        ctx.fillStyle = ent.hairColor;
+        ctx.beginPath();
+        ctx.arc(0, -67 - bob, 11.5, Math.PI * 0.95, Math.PI * 2.05);
+        ctx.fill();
+    }
+
+    ctx.restore();
+}
+
+function drawCar(car) {
+    ctx.save();
+    ctx.translate(car.x, car.y);
+    ctx.scale(car.dir, 1);
+
+    // 그림자
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 68, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 차체
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.roundRect(-62, -22, 124, 30, 8);
+    ctx.fill();
+
+    // 지붕 캐빈
+    ctx.beginPath();
+    ctx.roundRect(-36, -42, 70, 24, 10);
+    ctx.fill();
+
+    // 유리창
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.roundRect(-30, -38, 26, 15, 4);
+    ctx.roundRect(2, -38, 26, 15, 4);
+    ctx.fill();
+
+    // 바퀴
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-36, 8, 13, 0, Math.PI * 2);
+    ctx.arc(36, 8, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(-36, 8, 6, 0, Math.PI * 2);
+    ctx.arc(36, 8, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// ==================== 10. 저격 스코프 오버레이 렌더링 ====================
+function drawSniperScope() {
+    const aim = getCrosshairWorldPos();
+    const cx = aim.screenX;
+    const cy = aim.screenY;
+
+    // 스코프 렌즈 반지름 (화면 크기에 비례하여 반응형 조절)
+    const minDim = Math.min(canvas.width, canvas.height);
+    const radius = state.isZoomed ? minDim * 0.43 : minDim * 0.36;
+
+    // 1) 총구 섬광 효과
+    if (state.muzzleFlash > 0) {
+        ctx.fillStyle = `rgba(255, 243, 190, ${state.muzzleFlash * 0.35})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // 2) 스코프 바깥 어두운 비네팅 마스크
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2, true);
+    ctx.fillStyle = state.isZoomed ? 'rgba(5, 8, 15, 0.94)' : 'rgba(5, 8, 15, 0.72)';
+    ctx.fill();
+
+    // 3) 렌즈 테두리 링 및 광학 반사광
+    const rimGrad = ctx.createRadialGradient(cx, cy, radius * 0.86, cx, cy, radius);
+    rimGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    rimGrad.addColorStop(0.85, 'rgba(0, 0, 0, 0.45)');
+    rimGrad.addColorStop(1, 'rgba(0, 0, 0, 0.95)');
+    ctx.fillStyle = rimGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4) 정밀 밀닷(Mil-Dot) 십자선
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = 1.5;
+
+    // 수평선 & 수직선
+    ctx.beginPath();
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
+
+    // 바깥쪽 굵은 포스트 라인
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx - radius * 0.48, cy);
+    ctx.moveTo(cx + radius * 0.48, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy + radius * 0.48);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
+
+    // 거리 측정용 밀닷 눈금
+    const step = radius * 0.11;
+    ctx.fillStyle = '#0f172a';
+    for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        ctx.beginPath();
+        ctx.arc(cx + i * step, cy, 2.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy + i * step, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // 중앙 발광 레드닷 조준점
+    ctx.fillStyle = '#ef4444';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 5) 재장전 원형 게이지 (재장전 중일 때 스코프 중앙 표시)
+    if (state.reloading) {
+        const pct = 1 - state.reloadTimer / state.reloadDuration;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+    }
+
+    // 6) 화면 우측 하단 미니 레이더 바 (전체 거리 중 현재 시야 위치 표시)
+    const barW = 190;
+    const barH = 12;
+    const barX = canvas.width - barW - 24;
+    const barY = canvas.height - 34;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // 현재 카메라 시야 영역 표시
+    const viewRatio = (canvas.width / state.currentZoom) / WORLD_WIDTH;
+    const posRatio = (state.camX - (canvas.width / state.currentZoom) / 2) / WORLD_WIDTH;
+    const indicatorW = Math.max(20, barW * viewRatio);
+    const indicatorX = barX + Math.max(0, Math.min(barW - indicatorW, barW * posRatio));
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(indicatorX, barY + 2, indicatorW, barH - 4, 4);
+    ctx.fill();
+
+    ctx.restore();
+
+    // 7) 날아가는 황동 탄피 렌더링
+    state.shellCasings.forEach(sc => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, sc.alpha);
+        ctx.translate(sc.x, sc.y);
+        ctx.rotate(sc.rot);
+        ctx.fillStyle = '#fbbf24';
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-4, -10, 8, 20);
+        ctx.strokeRect(-4, -10, 8, 20);
+        ctx.restore();
+    });
+}
+
+function gameLoop(timestamp) {
+    if (!state.running) return;
+    const dt = Math.min(0.05, (timestamp - state.lastTime) / 1000);
+    state.lastTime = timestamp;
+
+    update(dt);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawWorld();
+    drawSniperScope();
+
+    requestAnimationFrame(gameLoop);
+}
+
+// 초기 배경 화면 미리 그리기 (시작 화면 뒤에 도시 풍경이 보이도록)
+window.onload = () => {
+    initCityWorld();
+    spawnPerson(true);
+    spawnPerson(false);
+    state.entities[0].x = 1350;
+    state.entities[1].x = 1520;
+    drawWorld();
+};
+</script>
+
+<script src="../pg-sdk.js"></script>
+</body>
+</html>

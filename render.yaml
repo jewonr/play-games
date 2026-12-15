@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: play-games-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CLIENT_URL
+        value: https://jewonr.github.io
