@@ -390,6 +390,22 @@
   @media(max-width:850px){.opening-extras{right:12px;top:62px;flex-direction:column;gap:6px;}#opening .opening-extras .opening-ranking,#opening .opening-horse{font-size:12px;padding:8px 9px;border-radius:9px;}}
   @media(max-width:560px){.record-actions{gap:7px;margin-bottom:11px;flex-wrap:wrap;}.record-actions .record-board{flex-basis:100%;}.lobby-horse{padding:9px 12px;font-size:12px;width:100%;}#horse-back{bottom:16px;left:8px;width:43px;height:40px;padding:0;font-size:20px;}#horse-back span{display:none;}}
 </style>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+  .net-panel{margin:0 0 16px;padding:12px 14px;border:1px solid #e9cfb05c;border-radius:14px;background:#1f182cd9;color:#fff4df}
+  .net-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .net-row strong{font-size:15px;margin-right:4px}
+  .net-row input{width:110px;color:#fff4df;background:#2a2138;padding:9px 11px;border:1px solid #e9cfb05c;border-radius:10px;font-size:16px;text-transform:uppercase;letter-spacing:.1em}
+  .net-row button{padding:9px 14px;border-radius:10px;border:1px solid #fff0c8;background:#82e6c9;color:#2a2138;font-weight:900}
+  .net-row button.net-leave{background:#3a2d48;color:#fff4df;border-color:#e9cfb05c}
+  #net-status{margin:8px 0 0;font-size:13px;color:#efd4be;line-height:1.45}
+  #net-players{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+  #net-players:empty{display:none}
+  #net-players li{padding:7px 10px;border-radius:10px;background:#2a2138;font-size:13px;font-weight:800}
+  #net-players li.me{outline:2px solid #82e6c9}
+  #net-players li.empty{opacity:.55;font-weight:600}
+  .loadout-submit:disabled,#replay:disabled{opacity:.6;cursor:default}
+</style>
 </head>
 <body>
 <main>
@@ -483,6 +499,11 @@
                 </select>
               </label>
             </div>
+            <div id="net-panel" class="net-panel">
+              <div class="net-row"><strong>🌐 친구와 온라인 대전</strong><input id="net-code" maxlength="6" placeholder="방 코드" autocomplete="off" spellcheck="false" aria-label="방 코드"><button type="button" id="net-join">방 만들기 / 입장</button><button type="button" id="net-leave" class="net-leave" hidden>방 나가기</button></div>
+              <p id="net-status">혼자 하려면 바로 대전 시작! 친구와 하려면 같은 방 코드를 입력하고 입장하세요. (코드를 비워 두면 새 방을 만들어요)</p>
+              <ul id="net-players"></ul>
+            </div>
             <div class="record-actions">
             <details class="record-board">
               <summary><span>🏆 최고 기록</span><output id="lobby-best">아직 기록 없음</output><span id="lobby-my-best">내 기록 없음</span></summary>
@@ -549,7 +570,7 @@
               <thead><tr><th scope="col">순위</th><th scope="col">닉네임</th><th scope="col">최고 점수</th><th scope="col">KO</th></tr></thead>
               <tbody id="ranking-body"></tbody>
             </table></div>
-            <p class="rank-note">닉네임별 최고 기록만 표시돼. 경기 종류별 최대 50명까지 기록되며, 기록은 현재 브라우저에 저장돼.</p>
+            <p class="rank-note">닉네임별 최고 기록만 표시돼. 경기 종류별 최대 50명까지 기록되며, 서버에 연결되면 모든 사람의 기록이 모인 온라인 랭킹을 보여 줘.</p>
           </div>
         </section>
       </section>
@@ -1735,7 +1756,12 @@
         specialReadyAt:0,spinFacing:0,aim:0,detour:0,meter,slots,nameLabel:name};
     });
     const localFighter=fighters[0];
-    for(const f of fighters){f.rig.fighter=f;f.loadout=f.weaponId="sword";f.weaponModel=null;f.weaponMotion=null;}
+    for(const f of fighters){f.rig.fighter=f;f.loadout=f.weaponId="sword";f.weaponModel=null;f.weaponMotion=null;
+      f.seat=f.index;f.ctrl=f.index?"ai":"local";f.net=null;f.netWeapon="sword";f.netSpeed=0;}
+    // 온라인 멀티플레이 상태. seat(0~3)는 방 안의 자리, ctrl은 local(나)/ai(내가 돌리는 봇)/net(다른 사람이 보내 주는 캐릭터)
+    const NET_SERVER=new URLSearchParams(location.search).get("server")||"https://play-games-server.onrender.com";
+    const net={socket:null,wantCode:null,room:null,isHost:false,mySeat:0,inMatch:false,roster:[],botWeapons:[],lastSend:0};
+    const onlineRanks={},onlineRankAt={};
     const modeSelect=document.getElementById("match-mode");
     function updateNickname(){
       localFighter.name=[...nicknameInput.value.trim()].slice(0,12).join("")||"보풀";
@@ -1765,8 +1791,9 @@
       for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
       for(const fighter of fighters){
         const {index,rig,root}=fighter;
-        setLoadout(fighter,index===0?weaponSelect.value:pool[index-1]);
-        fighter.team=teamMode ? (index<2?0:1):index;
+        setLoadout(fighter,index===0?weaponSelect.value:(net.inMatch?fighter.netWeapon:pool[index-1]));
+        fighter.team=teamMode ? (fighter.seat<2?0:1):fighter.seat;
+        fighter.net=null;
         fighter.hp=maxHearts;
         fighter.down=0;
         fighter.fallPose=null;fighter.fallStartHeight=0;
@@ -1782,16 +1809,16 @@
         resetRig(rig);
         root.visible=index===0||battleMode;
         if(index>0){
-          const palette=palettes[teamMode ? (fighter.team===0?0:1):index];
+          const palette=palettes[teamMode ? (fighter.team===0?0:1):fighter.seat];
           rig.recolor.forEach(geometry=>shadedWool(geometry,palette[0],palette[1]));
           rig.armMaterial.color.set(palette[2]);
         }
-        const color=playerColors[teamMode?(fighter.team===0?0:1):index];
+        const color=playerColors[teamMode?(fighter.team===0?0:1):fighter.seat];
         fighter.nameLabel.style.color=color;
         fighter.nameLabel.textContent=fighter.name+(teamMode?(fighter.team===0?" · 청록":" · 코랄"):"");
         fighter.meter.hidden=!battleMode;
         if(battleMode){
-          const angle=index*Math.PI*2/fighters.length;
+          const angle=fighter.seat*Math.PI*2/fighters.length;
           root.position.copy(axisDown).multiplyScalar(Math.cos(angle)*4.12)
             .addScaledVector(axisRight,Math.sin(angle)*4.12);
           root.position.y=ground;
@@ -2505,6 +2532,14 @@
 
     function hitOpponent(attacker, victim, amount, push){
       if(victim.hp<=0||victim.down>0||attacker.hp<=0||attacker.down>0) return;
+      if(net.inMatch&&victim.ctrl==="net"){
+        const predicted=Math.max(0,victim.hp-amount);
+        if(attacker===localFighter&&victim.team!==attacker.team)creditPlayerHit(victim.hp-predicted,predicted===0);
+        victim.fallPose=snapshotFall(victim.rig);victim.fallFromYaw=victim.fallYaw=victim.root.rotation.y;
+        victim.fallStartHeight=0;victim.down=fallSeconds;
+        netSend("yarn:hit",{seat:victim.seat,from:attacker.seat,amount,push});
+        return;
+      }
       victim.fallPose=snapshotFall(victim.rig);
       victim.fallStartHeight=Math.max(0,victim.root.position.y-ground);
       victim.fallFromYaw=victim.root.rotation.y;
@@ -2708,22 +2743,25 @@
     function resetPickups(now){
       for(const p of pickups){p.root.visible=false;p.ready=now}
       healNotice.hidden=true;healNoticeUntil=0;
-      if(battleMode)for(const p of pickups)placePickup(p);
+      if(battleMode&&!(net.inMatch&&!net.isHost))for(const p of pickups)placePickup(p);
     }
     function stepPickups(now){
       if(!battleMode)return;
       healNotice.hidden=now>=healNoticeUntil;
+      const netGuest=net.inMatch&&!net.isHost;
       for(const p of pickups){
         if(!p.root.visible){
-          if(now>=p.ready)placePickup(p);
+          if(!netGuest&&now>=p.ready)placePickup(p);
           continue;
         }
         p.heart.position.y=.67+.12*Math.sin(arenaTime*3+p.index);
         p.heart.rotation.y=arenaTime*1.65+p.index*2;
+        if(netGuest)continue;
         for(const fighter of fighters){
           if(fighter.hp<=0||fighter.hp>=maxHearts||fighter.down>0)continue;
           const point=fighter.root.position;
           if(point.y>.72||Math.hypot(point.x-p.root.position.x,point.z-p.root.position.z)>.72)continue;
+          if(fighter.ctrl==="net")netSend("yarn:heal",{seat:fighter.seat});
           fighter.hp=Math.min(maxHearts,fighter.hp+1);
           paintFighter(fighter);
           p.root.visible=false;p.ready=now+12000;
@@ -2805,6 +2843,7 @@
         }
       }
       const speed=(fighter.down>0||fighter.hp===0)?0:Math.hypot(point.x-oldX,point.z-oldZ)/Math.max(dt,.0001);
+      fighter.netSpeed=speed;
       poseFighter(fighter.rig,dt,speed,true,0,0,fighter.age,fighter.side,fighter.specialAge);
       showFall(fighter,dt);
       fighter.meter.classList.toggle("winding",fighter.windup>0);
@@ -2822,8 +2861,8 @@
         if(distance>=.88) continue;
         if(distance<.001){dx=.001;dz=0}
         const overlap=(.88-distance)*.51/Math.max(.001,distance);
-        moveOnArena(p.x+dx*overlap,p.z+dz*overlap,p);
-        moveOnArena(q.x-dx*overlap,q.z-dz*overlap,q);
+        if(a.ctrl!=="net")moveOnArena(p.x+dx*overlap,p.z+dz*overlap,p);
+        if(b.ctrl!=="net")moveOnArena(q.x-dx*overlap,q.z-dz*overlap,q);
       }
     }
 
@@ -2831,11 +2870,11 @@
       if(!battleMode) return;
       stepFall(localFighter,dt);
       showFall(localFighter,dt);
-      for(const bot of fighters.slice(1)) stepBot(bot,dt,now);
+      for(const bot of fighters.slice(1)){if(bot.ctrl==="net")stepNetFighter(bot,dt);else stepBot(bot,dt,now);}
       spreadFighters();
       stepPickups(now);
       const teams=new Set(fighters.filter(f=>f.hp>0).map(f=>f.team));
-      if(teams.size<=1&&!fighters.some(f=>f.hp===0&&f.down>1.08)) endRound();
+      if((!net.inMatch||net.isHost)&&teams.size<=1&&!fighters.some(f=>f.hp===0&&f.down>1.08)) endRound();
     }
 
     function winningTeam(){
@@ -2848,7 +2887,7 @@
     function winningTitle(){
       const winner=winningTeam();
       if(winner===null)return "무승부!";
-      return (teamMode?(winner===0?"청록 팀":"코랄 팀"):fighters[winner].name)+" 승리!";
+      return (teamMode?(winner===0?"청록 팀":"코랄 팀"):fighters.find(f=>f.team===winner).name)+" 승리!";
     }
 
     let arenaTime = 0;
@@ -2960,6 +2999,7 @@
         try{localStorage.setItem(RECORD_KEY,JSON.stringify(savedRecords));}
         catch{recordsPersistent=false;}
       }
+      postScore(mode,name,won);
       const best=bestFor(mode,name)?.score??matchStats.score;
       recordPoints.textContent=numberText(matchStats.score)+"점";
       recordBreakdown.textContent="피해 "+numberText(matchStats.damage*100)+"점 · KO "+numberText(matchStats.kos*300)+"점"+(won?" · 승리 +500점":"");
@@ -3001,6 +3041,7 @@
     function endRound() {
       if(roundFinished) return;
       roundFinished = true;
+      if(net.inMatch){if(net.isHost)netSend("yarn:end");paintNetReplay();}
       weaponSelect.disabled=false;fighters.forEach(clearToyTrail);
       pressed.clear();
       jumpQueued = false;
@@ -3145,7 +3186,10 @@
     }
     document.getElementById("reset").addEventListener("click", restartRound);
     weaponSelect.addEventListener("change",()=>{if(roundDeadline===null||roundFinished){setCloseUp(false);zoomBlend=0;restartRound();}});
-    replayButton.addEventListener("click", restartRound);
+    replayButton.addEventListener("click", ()=>{
+      if(net.inMatch){if(net.isHost)netStartMatch();return;}
+      restartRound();
+    });
     modeSelect.addEventListener("change",()=>{
       setCloseUp(false);
       zoomBlend=0;
@@ -3371,6 +3415,7 @@
     // Direct click handler: sandboxed HTML previews often forbid native form submissions.
     function confirmLoadout(){
       if(!openingActive||loadoutScreen.hidden)return;
+      if(net.room&&net.wantCode){if(net.isHost)netStartMatch();return;}
       const name=Array.from(loadoutName.value.trim()).slice(0,12).join("")||"보풀";
       nicknameInput.value=name;updateNickname();
       weaponSelect.value=selectedLoadout();
@@ -3395,10 +3440,12 @@
       rankingTabs=document.querySelectorAll("[data-rank-mode]");
     let rankingMode="ffa",rankReturn="title",rankPauseAt=0;
     function renderRanking(){
-      const ranks=scoresFor(rankingMode);
+      fetchOnlineRanking(rankingMode);
+      const online=onlineRanks[rankingMode];
+      const ranks=online||scoresFor(rankingMode);
       const name=(rankReturn==="loadout"?loadoutName.value:nicknameInput.value).trim()||"보풀";
       const currentRank=ranks.findIndex(r=>r.name===name);
-      document.getElementById("ranking-meta").textContent=modeNames[rankingMode]+" · "+(recordsPersistent?"이 기기 기록":"이번 실행 기록");
+      document.getElementById("ranking-meta").textContent=modeNames[rankingMode]+" · "+(online?"온라인 전체 기록":recordsPersistent?"이 기기 기록":"이번 실행 기록");
       document.getElementById("ranking-personal").textContent=currentRank<0?"내 기록 없음":"내 순위 "+(currentRank+1)+"위 · "+numberText(ranks[currentRank].score)+"점";
       for(const tab of rankingTabs)tab.setAttribute("aria-pressed",String(tab.dataset.rankMode===rankingMode));
       rankingBody.replaceChildren();
@@ -3494,6 +3541,7 @@
     introPlay.addEventListener("click",showLoadout);
     function returnToSetup(){
       if(openingActive)return;
+      leaveMatch();
       // The title cinematic always takes place in the ring, with the chosen settings retained.
       activateArena(0);reset();
       loadoutDraftInitialized=false;
@@ -3515,6 +3563,242 @@
     }
     new ResizeObserver(resize).observe(stage);
     beginOpening();resize();
+
+    // ================= 온라인 멀티플레이 (Render 서버 + Socket.IO, 기록은 Neon) =================
+    const netCode=document.getElementById("net-code"),netJoin=document.getElementById("net-join"),
+      netLeave=document.getElementById("net-leave"),netStatus=document.getElementById("net-status"),
+      netPlayers=document.getElementById("net-players"),loadoutSubmit=document.getElementById("loadout-submit"),
+      resetButton=document.getElementById("reset");
+    const netIdleText=netStatus.textContent;
+    const r2=v=>Math.round(v*100)/100;
+    function netSend(type,data){if(net.socket&&net.socket.connected)net.socket.emit(type,data);}
+    function lobbyName(){return Array.from(loadoutName.value.trim()).slice(0,12).join("")||"보풀";}
+    function joinPayload(code){
+      return {code,name:lobbyName(),weapon:selectedLoadout(),arena:loadoutArena.selectedIndex,mode:loadoutMode.value};
+    }
+    function netConnect(){
+      if(net.socket)return net.socket;
+      if(typeof io!=="function"){netStatus.textContent="온라인 기능을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";return null;}
+      const socket=io(NET_SERVER,{transports:["websocket","polling"]});
+      net.socket=socket;
+      socket.on("connect",()=>{if(net.wantCode)socket.emit("yarn:join",joinPayload(net.wantCode));});
+      socket.on("connect_error",()=>{if(net.wantCode)netStatus.textContent="서버에 연결하는 중… (서버가 잠들어 있으면 1분쯤 걸려요)";});
+      socket.on("disconnect",()=>{if(net.wantCode)netStatus.textContent="연결이 끊겼어요. 다시 연결하는 중…";});
+      socket.on("yarn:error",msg=>{net.wantCode=null;net.room=null;paintNetPanel();netStatus.textContent=String(msg);});
+      socket.on("yarn:room",onNetRoom);
+      socket.on("yarn:start",onNetStart);
+      socket.on("yarn:end",()=>{if(net.inMatch&&!roundFinished)endRound();});
+      socket.on("yarn:state",applyNetState);
+      socket.on("yarn:hit",onNetHit);
+      socket.on("yarn:heal",()=>{
+        if(!net.inMatch||localFighter.hp<=0||localFighter.hp>=maxHearts)return;
+        localFighter.hp=Math.min(maxHearts,localFighter.hp+1);paintFighter(localFighter);
+        healNoticeUntil=performance.now()+1250;healNotice.hidden=false;
+      });
+      return socket;
+    }
+    netJoin.addEventListener("click",()=>{
+      let code=netCode.value.replace(/[^0-9A-Za-z]/g,"").slice(0,6).toUpperCase();
+      if(!code){code=String(Math.floor(1000+Math.random()*9000));}
+      netCode.value=code;net.wantCode=code;
+      netStatus.textContent="서버에 연결하는 중… (처음엔 1분쯤 걸릴 수 있어요)";
+      const socket=netConnect();
+      if(socket&&socket.connected)socket.emit("yarn:join",joinPayload(code));
+    });
+    netCode.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();e.stopPropagation();netJoin.click();}});
+    netLeave.addEventListener("click",()=>{
+      net.wantCode=null;net.room=null;net.isHost=false;netSend("yarn:leave");
+      paintNetPanel();netStatus.textContent=netIdleText;
+    });
+    function pushNetLobby(){
+      if(!net.room||!net.wantCode)return;
+      netSend("yarn:update",{name:lobbyName(),weapon:selectedLoadout()});
+      if(net.isHost)netSend("yarn:settings",{arena:loadoutArena.selectedIndex,mode:loadoutMode.value});
+    }
+    loadoutForm.addEventListener("change",pushNetLobby);
+    function paintNetPanel(){
+      const inRoom=!!(net.room&&net.wantCode);
+      netLeave.hidden=!inRoom;netJoin.hidden=inRoom;netCode.disabled=inRoom;
+      const practice=loadoutMode.querySelector('option[value="practice"]');
+      if(practice)practice.disabled=inRoom;
+      if(inRoom&&loadoutMode.value==="practice")loadoutMode.value="ffa";
+      loadoutArena.disabled=loadoutMode.disabled=inRoom&&!net.isHost;
+      netPlayers.replaceChildren();
+      if(!inRoom){loadoutSubmit.disabled=false;loadoutSubmit.textContent="대전 시작";paintNetReplay();return;}
+      const room=net.room;
+      for(let seat=0;seat<4;seat++){
+        const p=room.players.find(p=>p.seat===seat),li=document.createElement("li");
+        if(p){
+          li.textContent=(p.id===room.hostId?"👑 ":"")+p.name+" · "+(weaponDefs[p.weapon]?.name||"장난감 검");
+          if(net.socket&&p.id===net.socket.id)li.classList.add("me");
+        }else{li.textContent="빈자리 · 봇이 대신 싸워요";li.className="empty";}
+        netPlayers.append(li);
+      }
+      netStatus.textContent=`방 코드 ${room.code} · ${room.players.length}명 입장 — 친구에게 방 코드를 알려 주세요.`+
+        (room.playing?" (지금 경기 중)":net.isHost?" 모두 모이면 ‘모두 함께 시작’을 눌러요.":" 방장이 시작하면 바로 경기가 시작돼요.");
+      loadoutSubmit.disabled=!net.isHost;
+      loadoutSubmit.textContent=net.isHost?"모두 함께 시작":"방장 시작 대기";
+      paintNetReplay();
+    }
+    function paintNetReplay(){
+      const guest=net.inMatch&&!net.isHost;
+      replayButton.disabled=guest;
+      replayButton.textContent=guest?"방장이 다시 시작하면 시작돼요":net.inMatch?"모두 다시 시작":"다시 시작";
+    }
+    function onNetRoom(room){
+      if(!net.wantCode||!net.socket)return;
+      net.room=room;net.isHost=room.hostId===net.socket.id;
+      const me=room.players.find(p=>p.id===net.socket.id);
+      if(me)net.mySeat=me.seat;
+      if(!net.isHost&&!room.playing&&!net.inMatch){
+        loadoutArena.selectedIndex=room.settings.arena;loadoutMode.value=room.settings.mode;
+      }
+      if(net.inMatch){net.roster=room.players;assignNetSeats(false);}
+      paintNetPanel();
+    }
+    function assignNetSeats(full){
+      localFighter.seat=net.mySeat;localFighter.ctrl="local";
+      const others=[0,1,2,3].filter(seat=>seat!==net.mySeat);
+      fighters.slice(1).forEach((f,i)=>{
+        const seat=others[i],p=net.roster.find(p=>p.seat===seat),was=f.ctrl;
+        f.seat=seat;
+        f.ctrl=p?"net":net.isHost?"ai":"net";
+        if(was==="net"&&f.ctrl==="ai"){f.windup=0;f.cooldown=1;f.net=null;}
+        if(full){
+          f.name=p?p.name:rivalNames[seat];
+          f.netWeapon=p?p.weapon:(net.botWeapons[seat]||"sword");
+          f.net=null;
+        }
+      });
+    }
+    function netStartMatch(){
+      if(!net.isHost)return;
+      const pool=["hammer","sword","whip","boomerang","nunchaku"];
+      netSend("yarn:start",{botWeapons:[0,1,2,3].map(()=>pool[Math.floor(Math.random()*pool.length)])});
+    }
+    function onNetStart(payload){
+      if(!net.wantCode||!net.socket||!payload)return;
+      const me=payload.players.find(p=>p.id===net.socket.id);
+      if(!me)return;
+      net.room=payload;net.isHost=payload.hostId===net.socket.id;
+      net.roster=payload.players;net.botWeapons=payload.botWeapons||[];net.mySeat=me.seat;
+      net.inMatch=true;
+      assignNetSeats(true);
+      resetButton.disabled=modeSelect.disabled=arenaSelect.disabled=true;
+      modeSelect.value=payload.settings.mode;arenaSelect.selectedIndex=payload.settings.arena;
+      if(openingActive){
+        rankingScreen.hidden=true;
+        nicknameInput.value=lobbyName();updateNickname();
+        weaponSelect.value=selectedLoadout();
+        activateArena(arenaSelect.selectedIndex);
+        loadoutScreen.hidden=true;
+        finishOpening();
+      }else{
+        activateArena(arenaSelect.selectedIndex);
+        restartRound();
+      }
+      paintNetPanel();
+    }
+    function leaveMatch(){
+      if(!net.inMatch)return;
+      net.inMatch=false;
+      resetButton.disabled=modeSelect.disabled=arenaSelect.disabled=false;
+      for(const f of fighters){
+        f.seat=f.index;f.ctrl=f.index?"ai":"local";f.net=null;
+        if(f.index)f.name=rivalNames[f.index];
+      }
+      paintNetReplay();
+    }
+    function fighterBySeat(seat){return fighters.find(f=>f.seat===seat);}
+    function fighterState(f,speed){
+      const local=f===localFighter;
+      return {s:f.seat,x:r2(f.root.position.x),y:r2(f.root.position.y),z:r2(f.root.position.z),r:r2(f.root.rotation.y),
+        sp:r2(local?speed:f.netSpeed||0),g:local?grounded:true,
+        a:r2(local?punchAge:f.age),sd:local?punchSide:f.side,sa:r2(local?specialAge:f.specialAge),
+        hp:f.hp,dn:r2(f.down),fy:r2(f.fallYaw),ff:r2(f.fallFromYaw),fh:r2(f.fallStartHeight),
+        w:f.weaponId,n:f.name,wd:f.windup>0};
+    }
+    function netTick(now,speed){
+      if(now-net.lastSend<50)return;
+      net.lastSend=now;
+      const list=[fighterState(localFighter,speed)];
+      if(net.isHost)for(const f of fighters)if(f.ctrl==="ai")list.push(fighterState(f,0));
+      const data={f:list};
+      if(net.isHost&&battleMode)data.p=pickups.map(p=>p.root.visible?[r2(p.root.position.x),r2(p.root.position.z)]:0);
+      netSend("yarn:state",data);
+    }
+    function applyNetState(data){
+      if(!net.inMatch||!data||!Array.isArray(data.f))return;
+      for(const st of data.f){
+        const f=fighterBySeat(st.s);
+        if(!f||f===localFighter||f.ctrl!=="net")continue;
+        const first=!f.net;
+        f.net=st;
+        if(first){f.root.position.set(st.x,st.y,st.z);f.root.rotation.y=st.r;}
+        if(st.w&&st.w!==f.weaponId&&weaponDefs[st.w])setLoadout(f,st.w);
+        if(st.n&&st.n!==f.name){
+          f.name=String(st.n).slice(0,12);
+          f.nameLabel.textContent=f.name+(teamMode?(f.team===0?" · 청록":" · 코랄"):"");
+        }
+        f.age=st.a;f.side=st.sd;f.specialAge=st.sa;f.windup=st.wd?1:0;
+        const wasDown=f.down>0;
+        if(st.dn>0&&!wasDown){
+          f.fallPose=snapshotFall(f.rig);f.fallFromYaw=st.ff;f.fallYaw=st.fy;f.fallStartHeight=st.fh;
+        }
+        if(st.dn<=0)f.fallPose=null;
+        f.down=Math.max(0,st.dn);
+        if(st.hp!==f.hp||wasDown!==(f.down>0)){f.hp=st.hp;paintFighter(f);}
+      }
+      if(Array.isArray(data.p)&&!net.isHost)data.p.forEach((v,i)=>{
+        const pickup=pickups[i];
+        if(!pickup)return;
+        pickup.root.visible=battleMode&&!!v;
+        if(v){pickup.root.position.x=v[0];pickup.root.position.z=v[1];}
+      });
+    }
+    function stepNetFighter(f,dt){
+      const st=f.net,p=f.root.position;
+      if(st){
+        const k=1-Math.exp(-14*dt);
+        p.x+=(st.x-p.x)*k;p.y+=(st.y-p.y)*k;p.z+=(st.z-p.z)*k;
+        f.root.rotation.y+=Math.atan2(Math.sin(st.r-f.root.rotation.y),Math.cos(st.r-f.root.rotation.y))*k;
+      }
+      // 다음 상태가 올 때까지 동작 시간을 이어서 흘려 부드럽게 보이게 한다
+      if(f.age>=0){f.age+=dt;if(f.age>=weaponTempo(f,f.side).duration)f.age=-1;}
+      if(f.specialAge>=0){f.specialAge+=dt;if(f.specialAge>=currentWeapon(f).special.duration)f.specialAge=-1;}
+      if(f.down>0)f.down=Math.max(0,f.down-dt);
+      const moving=f.down>0||f.hp===0?0:(st?st.sp:0);
+      poseFighter(f.rig,dt,moving,st?st.g:true,0,0,f.age,f.side,f.specialAge);
+      showFall(f,dt);
+      f.meter.classList.toggle("winding",f.windup>0);
+      renderSpecialEffect(botEffects[f.index-1],f.specialAge,p,f);
+    }
+    function onNetHit(data){
+      if(!net.inMatch||roundFinished||!data)return;
+      const victim=fighterBySeat(data.seat),attacker=fighterBySeat(data.from);
+      if(!victim||!attacker||victim.ctrl==="net")return;
+      hitOpponent(attacker,victim,Number(data.amount)||0,Number(data.push)||0);
+    }
+    function postScore(mode,name,won){
+      if(matchStats.score<=0)return;
+      try{
+        fetch(NET_SERVER+"/yarn/score",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({mode,name,score:matchStats.score,kos:matchStats.kos,damage:matchStats.damage,won:!!won,online:net.inMatch})})
+          .then(()=>{delete onlineRankAt[mode];}).catch(()=>{});
+      }catch{}
+    }
+    function fetchOnlineRanking(mode){
+      const now=Date.now();
+      if(onlineRankAt[mode]&&now-onlineRankAt[mode]<15000)return;
+      onlineRankAt[mode]=now;
+      try{
+        fetch(NET_SERVER+"/yarn/ranking?mode="+encodeURIComponent(mode)).then(r=>r.ok?r.json():null).then(d=>{
+          if(!d||!d.ok||!Array.isArray(d.rows))return;
+          onlineRanks[mode]=d.rows.map(r=>({name:String(r.name),score:Number(r.score)||0,kos:Number(r.kos)||0,damage:Number(r.damage)||0}));
+          if(!rankingScreen.hidden&&rankingMode===mode)renderRanking();
+        }).catch(()=>{});
+      }catch{}
+    }
 
     const held = (primary, secondary) => Number(pressed.has(primary) || pressed.has(secondary));
     const clock = new THREE.Clock();
@@ -3674,6 +3958,7 @@
         else for(const bot of fighters.slice(1)) poseFighter(bot.rig,dt,0,true,0);
       } else animateTarget(dt);
       fighters.forEach(updateHeldWeapon);
+      if(net.inMatch)netTick(now,playerCanAct?travel/Math.max(dt,.0001):0);
       const spectator=battleMode&&localFighter.hp===0?fighters.find(f=>f.hp>0):null;
       const focused=spectator?.root.position??doll.position;
       followPosition.x = damp(followPosition.x, focused.x, 12, dt);

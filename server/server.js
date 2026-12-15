@@ -15,6 +15,55 @@ app.get('/', (req, res) => {
   res.json({ status: 'ok', service: 'play games realtime server' });
 });
 
+// ---------- 털실 난투: 온라인 랭킹 (Neon) ----------
+const YARN_MODES = ['ffa', 'teams', 'practice'];
+
+app.post('/yarn/score', async (req, res) => {
+  const { mode, name, score, kos, damage, won, online } = req.body || {};
+  const cleanName = String(name || '').trim().slice(0, 12);
+  const s = Number(score), k = Number(kos), d = Number(damage);
+  if (!YARN_MODES.includes(mode) || !cleanName ||
+      !Number.isInteger(s) || s < 0 || s > 20000 ||
+      !Number.isInteger(k) || k < 0 || k > 30 ||
+      !Number.isFinite(d) || d < 0 || d > 200) {
+    return res.status(400).json({ ok: false });
+  }
+  if (!HAS_DB) return res.status(503).json({ ok: false });
+  try {
+    await pool.query(
+      `INSERT INTO yarn_scores (mode, name, score, kos, damage, won, online)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [mode, cleanName, s, k, d, Boolean(won), Boolean(online)]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('yarn score error:', err);
+    res.status(500).json({ ok: false });
+  }
+});
+
+app.get('/yarn/ranking', async (req, res) => {
+  const mode = String(req.query.mode || 'ffa');
+  if (!YARN_MODES.includes(mode)) return res.status(400).json({ ok: false });
+  if (!HAS_DB) return res.status(503).json({ ok: false });
+  try {
+    const result = await pool.query(
+      `SELECT name, score, kos, damage FROM (
+         SELECT DISTINCT ON (name) name, score, kos, damage
+         FROM yarn_scores WHERE mode = $1
+         ORDER BY name, score DESC, kos DESC
+       ) best
+       ORDER BY score DESC, kos DESC, name
+       LIMIT 50`,
+      [mode]
+    );
+    res.json({ ok: true, rows: result.rows });
+  } catch (err) {
+    console.error('yarn ranking error:', err);
+    res.status(500).json({ ok: false });
+  }
+});
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -23,12 +72,17 @@ const io = new Server(server, {
   }
 });
 
+const HAS_DB = Boolean(process.env.DATABASE_URL);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false }
 });
 
 async function initDB() {
+  if (!HAS_DB) {
+    console.warn('DATABASE_URL not set: running without database (local test mode).');
+    return;
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       nickname VARCHAR(30) PRIMARY KEY,
@@ -45,10 +99,70 @@ async function initDB() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS yarn_scores (
+      id SERIAL PRIMARY KEY,
+      mode VARCHAR(10) NOT NULL,
+      name VARCHAR(24) NOT NULL,
+      score INTEGER NOT NULL,
+      kos INTEGER NOT NULL DEFAULT 0,
+      damage REAL NOT NULL DEFAULT 0,
+      won BOOLEAN NOT NULL DEFAULT FALSE,
+      online BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS yarn_scores_mode_score ON yarn_scores (mode, score DESC);`);
   console.log('Neon DB tables ready.');
 }
 
 const onlineUsers = new Map();
+
+// ---------- 털실 난투 방 관리 ----------
+const yarnRooms = new Map();
+const YARN_WEAPONS = ['hammer', 'sword', 'whip', 'boomerang', 'nunchaku'];
+const yarnName = (n) => Array.from(String(n || '').trim()).slice(0, 12).join('') || '보풀';
+const yarnWeapon = (w) => (YARN_WEAPONS.includes(w) ? w : 'sword');
+const yarnMode = (m) => (m === 'teams' ? 'teams' : 'ffa');
+const yarnArena = (a) => { const n = parseInt(a, 10); return Number.isInteger(n) && n >= 0 && n < 10 ? n : 0; };
+
+function yarnRoomOf(socket) {
+  return socket.data.yarnRoom ? yarnRooms.get(socket.data.yarnRoom) : null;
+}
+
+function yarnSnapshot(room) {
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    playing: room.playing,
+    settings: room.settings,
+    players: [...room.players.values()].sort((a, b) => a.seat - b.seat)
+  };
+}
+
+function yarnBroadcast(room) {
+  io.to('yarn:' + room.code).emit('yarn:room', yarnSnapshot(room));
+}
+
+function yarnLeave(socket) {
+  const room = yarnRoomOf(socket);
+  socket.data.yarnRoom = null;
+  if (!room) return;
+  const player = room.players.get(socket.id);
+  socket.leave('yarn:' + room.code);
+  if (player) {
+    room.players.delete(socket.id);
+    room.seats[player.seat] = null;
+  }
+  if (!room.players.size) {
+    yarnRooms.delete(room.code);
+    return;
+  }
+  if (room.hostId === socket.id) {
+    room.hostId = [...room.players.values()].sort((a, b) => a.seat - b.seat)[0].id;
+  }
+  yarnBroadcast(room);
+}
 
 io.on('connection', (socket) => {
   socket.on('user:join', async (rawNickname) => {
@@ -145,6 +259,96 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     onlineUsers.delete(socket.id);
     io.emit('online:count', onlineUsers.size);
+    yarnLeave(socket);
+  });
+
+  // ---------- 털실 난투: 실시간 멀티플레이 방 ----------
+  socket.on('yarn:join', ({ code, name, weapon, arena, mode } = {}) => {
+    yarnLeave(socket);
+    const roomCode = String(code || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 6).toUpperCase();
+    if (!roomCode) return socket.emit('yarn:error', '방 코드를 입력해 주세요.');
+    let room = yarnRooms.get(roomCode);
+    if (!room) {
+      room = {
+        code: roomCode,
+        hostId: socket.id,
+        seats: [null, null, null, null],
+        players: new Map(),
+        settings: { arena: yarnArena(arena), mode: yarnMode(mode) },
+        playing: false
+      };
+      yarnRooms.set(roomCode, room);
+    }
+    if (room.playing) return socket.emit('yarn:error', '이 방은 경기 중이에요. 끝난 뒤에 다시 들어와 주세요.');
+    const seat = room.seats.indexOf(null);
+    if (seat < 0) return socket.emit('yarn:error', '방이 꽉 찼어요. (최대 4명)');
+    room.seats[seat] = socket.id;
+    room.players.set(socket.id, { id: socket.id, seat, name: yarnName(name), weapon: yarnWeapon(weapon) });
+    socket.data.yarnRoom = roomCode;
+    socket.join('yarn:' + roomCode);
+    yarnBroadcast(room);
+  });
+
+  socket.on('yarn:leave', () => yarnLeave(socket));
+
+  socket.on('yarn:update', ({ name, weapon } = {}) => {
+    const room = yarnRoomOf(socket);
+    const player = room && room.players.get(socket.id);
+    if (!player) return;
+    player.name = yarnName(name);
+    player.weapon = yarnWeapon(weapon);
+    yarnBroadcast(room);
+  });
+
+  socket.on('yarn:settings', ({ arena, mode } = {}) => {
+    const room = yarnRoomOf(socket);
+    if (!room || room.hostId !== socket.id || room.playing) return;
+    room.settings = { arena: yarnArena(arena), mode: yarnMode(mode) };
+    yarnBroadcast(room);
+  });
+
+  socket.on('yarn:start', ({ botWeapons } = {}) => {
+    const room = yarnRoomOf(socket);
+    if (!room || room.hostId !== socket.id) return;
+    room.playing = true;
+    const weapons = [0, 1, 2, 3].map((i) => yarnWeapon(Array.isArray(botWeapons) ? botWeapons[i] : null));
+    io.to('yarn:' + room.code).emit('yarn:start', {
+      ...yarnSnapshot(room),
+      botWeapons: weapons
+    });
+  });
+
+  socket.on('yarn:end', () => {
+    const room = yarnRoomOf(socket);
+    if (!room || room.hostId !== socket.id) return;
+    room.playing = false;
+    socket.to('yarn:' + room.code).emit('yarn:end');
+    yarnBroadcast(room);
+  });
+
+  // 위치·동작 상태는 같은 방 사람들에게 그대로 전달 (끊겨도 되는 volatile 전송)
+  socket.on('yarn:state', (data) => {
+    const room = yarnRoomOf(socket);
+    if (!room || !data) return;
+    socket.to('yarn:' + room.code).volatile.emit('yarn:state', data);
+  });
+
+  // 맞은 캐릭터를 조종하는 사람(봇이면 방장)에게 피격을 전달
+  socket.on('yarn:hit', ({ seat, from, amount, push } = {}) => {
+    const room = yarnRoomOf(socket);
+    if (!room || !Number.isInteger(seat) || seat < 0 || seat > 3) return;
+    const a = Number(amount), p = Number(push);
+    if (!Number.isFinite(a) || a <= 0 || a > 5 || !Number.isFinite(p) || p < 0 || p > 30) return;
+    const target = room.seats[seat] || room.hostId;
+    if (target === socket.id) return;
+    io.to(target).emit('yarn:hit', { seat, from: Number(from), amount: a, push: p });
+  });
+
+  socket.on('yarn:heal', ({ seat } = {}) => {
+    const room = yarnRoomOf(socket);
+    if (!room || room.hostId !== socket.id || !Number.isInteger(seat)) return;
+    const target = room.seats[seat];
+    if (target && target !== socket.id) io.to(target).emit('yarn:heal', { seat });
   });
 });
 
