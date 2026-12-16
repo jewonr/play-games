@@ -47,3 +47,4 @@ const SERVER_URL = 'https://play-games-server.onrender.com';
 ## 참고
 - Render 무료 플랜은 15분간 접속이 없으면 잠들고, 다음 접속 때 깨어나는 데 30초~1분 걸립니다.
 - `.env` 파일은 저장소에 올리지 않습니다 (`.gitignore` 에 포함). 비밀번호가 담긴 DB 주소는 Render 환경변수에만 넣으세요.
+- 이 서버는 별도 게임인 [털실 난투](https://github.com/jewonr/yarn-brawl)의 멀티플레이 방과 랭킹(`/yarn/...`)도 함께 맡고 있어요.
