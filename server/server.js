@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const http = require('http');
+const { randomUUID } = require('node:crypto');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const { Pool } = require('pg');
@@ -16,16 +17,16 @@ app.get('/', (req, res) => {
 });
 
 // ---------- 털실 난투: 온라인 랭킹 (Neon) ----------
-const YARN_MODES = ['ffa', 'teams', 'practice'];
+const YARN_MODES = ['ffa', 'teams', 'practice', 'boss'];
 
 app.post('/yarn/score', async (req, res) => {
   const { mode, name, score, kos, damage, won, online } = req.body || {};
   const cleanName = String(name || '').trim().slice(0, 12);
   const s = Number(score), k = Number(kos), d = Number(damage);
   if (!YARN_MODES.includes(mode) || !cleanName ||
-      !Number.isInteger(s) || s < 0 || s > 20000 ||
+      !Number.isInteger(s) || s < 0 || s > (mode === 'boss' ? 24800 : 20000) ||
       !Number.isInteger(k) || k < 0 || k > 30 ||
-      !Number.isFinite(d) || d < 0 || d > 200) {
+      !Number.isFinite(d) || d < 0 || d > (mode === 'boss' ? 240 : 200)) {
     return res.status(400).json({ ok: false });
   }
   if (!HAS_DB) return res.status(503).json({ ok: false });
@@ -123,7 +124,12 @@ const yarnRooms = new Map();
 const YARN_WEAPONS = ['hammer', 'sword', 'whip', 'boomerang', 'nunchaku'];
 const yarnName = (n) => Array.from(String(n || '').trim()).slice(0, 12).join('') || '보풀';
 const yarnWeapon = (w) => (YARN_WEAPONS.includes(w) ? w : 'sword');
-const yarnMode = (m) => (m === 'teams' ? 'teams' : 'ffa');
+const yarnMode = (mode) => ['teams', 'boss'].includes(mode) ? mode : 'ffa';
+function yarnVehicle(vehicle, room, player) {
+  if (vehicle === 'bear' && player.bossPlayer &&
+      ![...room.players.values()].some(other => other.id !== player.id && other.vehicle === 'bear')) return 'bear';
+  return vehicle === 'plane' ? 'plane' : 'tank';
+}
 const yarnArena = (a) => { const n = parseInt(a, 10); return Number.isInteger(n) && n >= 0 && n < 10 ? n : 0; };
 
 function yarnRoomOf(socket) {
@@ -134,6 +140,10 @@ function yarnSnapshot(room) {
   return {
     code: room.code,
     hostId: room.hostId,
+    bossCoop: 1,
+    bossPlayer: 1,
+    bearSeat: room.bearSeat ?? null,
+    matchId: room.matchId ?? null,
     playing: room.playing,
     settings: room.settings,
     players: [...room.players.values()].sort((a, b) => a.seat - b.seat)
@@ -160,8 +170,25 @@ function yarnLeave(socket) {
   }
   if (room.hostId === socket.id) {
     room.hostId = [...room.players.values()].sort((a, b) => a.seat - b.seat)[0].id;
+    if (room.playing && room.settings.mode === 'boss') {
+      room.playing = false;
+      io.to('yarn:' + room.code).emit('yarn:boss:abort', { matchId: room.matchId });
+      room.matchId = null;
+    }
   }
   yarnBroadcast(room);
+}
+
+function isLiveBossRoom(room, data) {
+  return Boolean(room?.playing && room.settings.mode === 'boss' && data?.matchId === room.matchId);
+}
+
+function yarnBossStateBelongsTo(room, data) {
+  return Boolean(data?.matchId === room.matchId && Array.isArray(data.vehicles) &&
+    data.vehicles.length === (room.bearSeat == null ? 4 : 3) && Array.isArray(data.boss) &&
+    Array.isArray(data.shots) && data.shots.length <= 48 &&
+    Array.isArray(data.hazards) && data.hazards.length <= 24 &&
+    JSON.stringify(data).length <= 8192);
 }
 
 io.on('connection', (socket) => {
@@ -263,7 +290,7 @@ io.on('connection', (socket) => {
   });
 
   // ---------- 털실 난투: 실시간 멀티플레이 방 ----------
-  socket.on('yarn:join', ({ code, name, weapon, arena, mode } = {}) => {
+  socket.on('yarn:join', ({ code, name, weapon, vehicle, arena, mode, bossCoop, bossPlayer } = {}) => {
     yarnLeave(socket);
     const roomCode = String(code || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 6).toUpperCase();
     if (!roomCode) return socket.emit('yarn:error', '방 코드를 입력해 주세요.');
@@ -274,7 +301,7 @@ io.on('connection', (socket) => {
         hostId: socket.id,
         seats: [null, null, null, null],
         players: new Map(),
-        settings: { arena: yarnArena(arena), mode: yarnMode(mode) },
+        settings: { arena: mode === 'boss' ? 0 : yarnArena(arena), mode: yarnMode(mode) },
         playing: false
       };
       yarnRooms.set(roomCode, room);
@@ -283,7 +310,12 @@ io.on('connection', (socket) => {
     const seat = room.seats.indexOf(null);
     if (seat < 0) return socket.emit('yarn:error', '방이 꽉 찼어요. (최대 4명)');
     room.seats[seat] = socket.id;
-    room.players.set(socket.id, { id: socket.id, seat, name: yarnName(name), weapon: yarnWeapon(weapon) });
+    const player = {
+      id: socket.id, seat, name: yarnName(name), weapon: yarnWeapon(weapon),
+      bossCoop: bossCoop === 1, bossPlayer: bossPlayer === 1
+    };
+    player.vehicle = yarnVehicle(vehicle, room, player);
+    room.players.set(socket.id, player);
     socket.data.yarnRoom = roomCode;
     socket.join('yarn:' + roomCode);
     yarnBroadcast(room);
@@ -291,25 +323,43 @@ io.on('connection', (socket) => {
 
   socket.on('yarn:leave', () => yarnLeave(socket));
 
-  socket.on('yarn:update', ({ name, weapon } = {}) => {
+  socket.on('yarn:update', ({ name, weapon, vehicle } = {}) => {
     const room = yarnRoomOf(socket);
     const player = room && room.players.get(socket.id);
-    if (!player) return;
+    if (!player || room.playing) return;
     player.name = yarnName(name);
     player.weapon = yarnWeapon(weapon);
+    if (vehicle !== undefined) {
+      const selected = yarnVehicle(vehicle, room, player);
+      if (vehicle === 'bear' && selected !== 'bear') socket.emit('yarn:boss:notice', '곰인형은 한 명만 고를 수 있어요.');
+      player.vehicle = selected;
+    }
     yarnBroadcast(room);
   });
 
   socket.on('yarn:settings', ({ arena, mode } = {}) => {
     const room = yarnRoomOf(socket);
     if (!room || room.hostId !== socket.id || room.playing) return;
-    room.settings = { arena: yarnArena(arena), mode: yarnMode(mode) };
+    room.settings = { arena: mode === 'boss' ? 0 : yarnArena(arena), mode: yarnMode(mode) };
     yarnBroadcast(room);
   });
 
   socket.on('yarn:start', ({ botWeapons } = {}) => {
     const room = yarnRoomOf(socket);
-    if (!room || room.hostId !== socket.id) return;
+    if (!room || room.hostId !== socket.id || room.playing) return;
+    if (room.settings.mode === 'boss' && [...room.players.values()].some(player => !player.bossCoop)) {
+      socket.emit('yarn:boss:notice', '모두 게임 페이지를 새로고침한 뒤 방에 다시 들어와 주세요.');
+      return;
+    }
+    const bear = room.settings.mode === 'boss'
+      ? [...room.players.values()].find(player => player.vehicle === 'bear')
+      : null;
+    if (bear && [...room.players.values()].some(player => !player.bossPlayer)) {
+      socket.emit('yarn:boss:notice', '곰인형 조종 기능을 쓰려면 모두 새 게임 화면으로 접속해 주세요.');
+      return;
+    }
+    room.bearSeat = bear?.seat ?? null;
+    room.matchId = randomUUID();
     room.playing = true;
     const weapons = [0, 1, 2, 3].map((i) => yarnWeapon(Array.isArray(botWeapons) ? botWeapons[i] : null));
     io.to('yarn:' + room.code).emit('yarn:start', {
@@ -318,25 +368,45 @@ io.on('connection', (socket) => {
     });
   });
 
-  socket.on('yarn:end', () => {
+  socket.on('yarn:end', (finalState) => {
     const room = yarnRoomOf(socket);
-    if (!room || room.hostId !== socket.id) return;
+    if (!room || room.hostId !== socket.id || !room.playing) return;
+    const boss = room.settings.mode === 'boss';
+    if (boss && !yarnBossStateBelongsTo(room, finalState)) return;
     room.playing = false;
-    socket.to('yarn:' + room.code).emit('yarn:end');
+    socket.to('yarn:' + room.code).emit('yarn:end', boss ? finalState : undefined);
     yarnBroadcast(room);
+  });
+
+  socket.on('yarn:boss:input', (data) => {
+    const room = yarnRoomOf(socket);
+    if (!isLiveBossRoom(room, data) || socket.id === room.hostId) return;
+    const player = room.players.get(socket.id);
+    if (!player || ![-1, 0, 1].includes(data.turn) || ![-1, 0, 1].includes(data.drive)) return;
+    io.to(room.hostId).emit('yarn:boss:input', {
+      matchId: room.matchId, seat: player.seat, turn: data.turn, drive: data.drive,
+      up: data.up === true, fire: data.fire === true,
+      special: data.special === true, swap: data.swap === true
+    });
+  });
+
+  socket.on('yarn:boss:state', (data) => {
+    const room = yarnRoomOf(socket);
+    if (!isLiveBossRoom(room, data) || socket.id !== room.hostId || !yarnBossStateBelongsTo(room, data)) return;
+    socket.to('yarn:' + room.code).volatile.emit('yarn:boss:state', data);
   });
 
   // 위치·동작 상태는 같은 방 사람들에게 그대로 전달 (끊겨도 되는 volatile 전송)
   socket.on('yarn:state', (data) => {
     const room = yarnRoomOf(socket);
-    if (!room || !data) return;
+    if (!room || !data || room.settings.mode === 'boss') return;
     socket.to('yarn:' + room.code).volatile.emit('yarn:state', data);
   });
 
   // 맞은 캐릭터를 조종하는 사람(봇이면 방장)에게 피격을 전달
   socket.on('yarn:hit', ({ seat, from, amount, push } = {}) => {
     const room = yarnRoomOf(socket);
-    if (!room || !Number.isInteger(seat) || seat < 0 || seat > 3) return;
+    if (!room || room.settings.mode === 'boss' || !Number.isInteger(seat) || seat < 0 || seat > 3) return;
     const a = Number(amount), p = Number(push);
     if (!Number.isFinite(a) || a <= 0 || a > 5 || !Number.isFinite(p) || p < 0 || p > 30) return;
     const target = room.seats[seat] || room.hostId;
@@ -346,7 +416,7 @@ io.on('connection', (socket) => {
 
   socket.on('yarn:heal', ({ seat } = {}) => {
     const room = yarnRoomOf(socket);
-    if (!room || room.hostId !== socket.id || !Number.isInteger(seat)) return;
+    if (!room || room.settings.mode === 'boss' || room.hostId !== socket.id || !Number.isInteger(seat)) return;
     const target = room.seats[seat];
     if (target && target !== socket.id) io.to(target).emit('yarn:heal', { seat });
   });
